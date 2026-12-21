@@ -13,6 +13,8 @@
 class CommandTask;
 class MacAddressService;
 class AliasRepository;
+class InterfaceService;
+struct InterfaceDetails;
 
 namespace Ui {
     class macchanger_widget;
@@ -70,9 +72,7 @@ private:
     QSettings *settings;
     AliasRepository *m_aliasRepository = nullptr;
     MacAddressService *m_macAddressService = nullptr;
-    CommandTask *m_interfaceListTask = nullptr;
-    CommandTask *m_currentMacTask = nullptr;
-    CommandTask *m_interfaceInfoTask = nullptr;
+    InterfaceService *m_interfaceService = nullptr;
     CommandTask *m_arpFlushTask = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
@@ -81,6 +81,8 @@ private:
     QTimer *m_centralSpamLockTimer;
     QMap<QString, QString> m_alertCache;
     bool m_isCentralNotifyLocked;
+    bool m_showInterfaceDetails = false;
+    QString m_pendingInterfaceSelection;
 
     ScanWorker *m_scanWorker = nullptr;
 

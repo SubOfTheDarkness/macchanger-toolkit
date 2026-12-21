@@ -18,6 +18,8 @@ add_executable(macchanger-toolkit
     src/alias_repository.cpp
     src/alias_editor_dialog.h
     src/alias_editor_dialog.cpp
+    src/network/interface_service.h
+    src/network/interface_service.cpp
     src/mac/mac_address_service.h
     src/mac/mac_address_service.cpp
     src/main.cpp
