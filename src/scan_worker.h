@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -48,5 +49,6 @@ private:
     bool m_finalizing = false;
 
     QHash<QProcess *, QString> m_activeProcesses;
+    QSet<QString> m_targetSet;
     QProcess *m_neighborProcess = nullptr;
 };

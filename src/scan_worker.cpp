@@ -129,6 +129,8 @@ void ScanWorker::start(const QString &interfaceName)
     }
 
     m_interfaceName = interfaceName.trimmed();
+    m_targets.clear();
+    m_targetSet.clear();
     m_nextTarget = 0;
     m_completed = 0;
     m_total = 0;

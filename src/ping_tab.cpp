@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QHostAddress>
 #include <QAbstractSocket>
+#include <QProcessEnvironment>
 #include <QDir>
 #include <QDateTime>
 #include <QUuid>
@@ -299,6 +300,10 @@ void PingTab::togglePing() {
         emit logStarted(m_currentActiveHost);
         writeToLog("SYSTEM", QString("Monitoring started for target: %1").arg(m_currentActiveHost));
 
+        QProcessEnvironment pingEnvironment = QProcessEnvironment::systemEnvironment();
+        pingEnvironment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        pingEnvironment.insert(QStringLiteral("LANG"), QStringLiteral("C"));
+        pingProcess->setProcessEnvironment(pingEnvironment);
         pingProcess->start("ping", QStringList() << targetIp);
         
         ui->ping_toggle_btn->setText("Stop Ping");

@@ -47,6 +47,7 @@ private slots:
     void unlockNotificationSpamProtection();
 
     void startNetworkScan();
+    void cancelNetworkScan();
     void onScanFinished(const QVector<DiscoveredDevice> &devices);
     void onScanFailed(const QString &reason);
     void saveSelectedAlias();

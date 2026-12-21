@@ -728,11 +728,18 @@ void MacChangerWidget::showInterfaceInfo() {
         m_interfaceInfoTask = nullptr;
     }
 
+    // The script is constant; the interface name is passed as $1, never
+    // interpolated into shell source.
+    const QString script = QStringLiteral(
+        "ip -d link show dev \"$1\" || exit $?\n"
+        "printf '\\n--- IP addresses ---\\n'\n"
+        "ip address show dev \"$1\"");
+
     ui->mac_iface_info_btn->setEnabled(false);
     auto *task = new CommandTask(
-        QStringLiteral("ip"),
-        {QStringLiteral("-d"), QStringLiteral("link"), QStringLiteral("show"),
-         QStringLiteral("dev"), interface},
+        QStringLiteral("sh"),
+        {QStringLiteral("-c"), script,
+         QStringLiteral("macchanger-toolkit"), interface},
         5000,
         this);
     m_interfaceInfoTask = task;
@@ -762,7 +769,7 @@ void MacChangerWidget::showInterfaceInfo() {
 
             auto *infoDialog = new QDialog(this);
             infoDialog->setWindowTitle("Interface Info: " + interface);
-            infoDialog->setMinimumSize(450, 250);
+            infoDialog->setMinimumSize(520, 320);
 
             auto *layout = new QVBoxLayout(infoDialog);
             auto *txtInfo = new QTextEdit(infoDialog);
@@ -782,7 +789,6 @@ void MacChangerWidget::showInterfaceInfo() {
 
     task->start();
 }
-
 
 /* 
  * Срабатывает при смене профиля в выпадающем списке. Если выбран ручной ввод, 
