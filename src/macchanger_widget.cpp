@@ -386,6 +386,7 @@ void MacChangerWidget::initConnections() {
     connect(ui->sett_ping_logs_delete_btn, &QPushButton::clicked, this, &MacChangerWidget::deleteOldLogsAction); 
 
     connect(ui->scan_start_btn, &QPushButton::clicked, this, &MacChangerWidget::startNetworkScan);
+    connect(ui->scan_cancel_btn, &QPushButton::clicked, this, &MacChangerWidget::cancelNetworkScan);
     connect(ui->scan_flush_arp_btn, &QPushButton::clicked, this, &MacChangerWidget::flushArpCache);
     connect(ui->scan_save_btn, &QPushButton::clicked, this, &MacChangerWidget::saveSelectedAlias);
     connect(ui->scan_macchage_btn, &QPushButton::clicked, this, &MacChangerWidget::changeMacFromScanner);
@@ -1083,6 +1084,7 @@ void MacChangerWidget::startNetworkScan() {
     }
 
     ui->scan_start_btn->setEnabled(false);
+    ui->scan_cancel_btn->setEnabled(true);
     ui->scan_status_lbl->setText(QString("Scanning interface %1...").arg(interface));
     ui->scan_progress->setVisible(true);
     ui->scan_progress->setRange(0, 0);
@@ -1108,6 +1110,7 @@ void MacChangerWidget::startNetworkScan() {
         connect(m_scanWorker, &ScanWorker::scanCancelled, this, [this]() {
             ui->scan_progress->setVisible(false);
             ui->scan_start_btn->setEnabled(true);
+            ui->scan_cancel_btn->setEnabled(false);
             ui->scan_status_lbl->setText("Scan cancelled.");
         });
     }
@@ -1116,9 +1119,20 @@ void MacChangerWidget::startNetworkScan() {
 }
 
 
+void MacChangerWidget::cancelNetworkScan() {
+    if (!m_scanWorker || !m_scanWorker->isRunning()) {
+        return;
+    }
+
+    ui->scan_cancel_btn->setEnabled(false);
+    ui->scan_status_lbl->setText("Cancelling network scan...");
+    m_scanWorker->cancel();
+}
+
 void MacChangerWidget::onScanFailed(const QString &reason) {
     ui->scan_progress->setVisible(false);
     ui->scan_start_btn->setEnabled(true);
+    ui->scan_cancel_btn->setEnabled(false);
     ui->scan_status_lbl->setText(
         QString("Scan failed: %1").arg(reason.toHtmlEscaped()));
 }
@@ -1126,6 +1140,7 @@ void MacChangerWidget::onScanFailed(const QString &reason) {
 void MacChangerWidget::onScanFinished(const QVector<DiscoveredDevice> &devices) {
     ui->scan_progress->setVisible(false);
     ui->scan_start_btn->setEnabled(true);
+    ui->scan_cancel_btn->setEnabled(false);
     ui->scan_status_lbl->setText(QString("Found %1 devices.").arg(devices.size()));
     ui->scan_table->setRowCount(devices.size());
 

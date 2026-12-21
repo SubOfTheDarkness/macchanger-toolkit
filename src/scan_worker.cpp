@@ -109,6 +109,7 @@ bool ScanWorker::buildTargets(const QString &interfaceName, QString *errorMessag
     }
 
     m_targets.clear();
+    m_targetSet.clear();
     for (quint64 host = static_cast<quint64>(network) + 1;
          host < static_cast<quint64>(broadcast);
          ++host) {
@@ -116,7 +117,9 @@ bool ScanWorker::buildTargets(const QString &interfaceName, QString *errorMessag
         if (address == localAddress) {
             continue;
         }
-        m_targets.append(QHostAddress(address).toString());
+        const QString target = QHostAddress(address).toString();
+        m_targets.append(target);
+        m_targetSet.insert(target);
     }
 
     return !m_targets.isEmpty();
@@ -318,7 +321,7 @@ QVector<DiscoveredDevice> ScanWorker::parseNeighborTable(const QString &output) 
         }
 
         const QString ip = address.toString();
-        if (seenAddresses.contains(ip)) {
+        if (!m_targetSet.contains(ip) || seenAddresses.contains(ip)) {
             continue;
         }
 
