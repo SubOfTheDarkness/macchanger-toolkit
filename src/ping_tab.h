@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 #include <QFile>
 
+class PingLogModel;
+
 namespace Ui {
     class ping_tab;
 }
@@ -21,6 +23,7 @@ public:
     QString currentLogFileName() const;
     QString absoluteLogFilePath() const;
     bool isPingRunning() const;
+    PingLogModel *loggerModel() const;
 
 signals:
     void statusChanged(bool isRunning);
@@ -41,6 +44,7 @@ private slots:
 
 private:
     Ui::ping_tab *ui;
+    PingLogModel *m_loggerModel = nullptr;
     QProcess *pingProcess;
     bool m_userStopped;
 

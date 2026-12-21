@@ -18,6 +18,8 @@ add_executable(macchanger-toolkit
     src/macchanger_widget.h
     src/macchanger_widget.cpp
     src/macchanger_widget.ui
+    src/ping/ping_log_model.h
+    src/ping/ping_log_model.cpp
     src/ping_tab.h
     src/ping_tab.cpp
     src/ping_tab.ui

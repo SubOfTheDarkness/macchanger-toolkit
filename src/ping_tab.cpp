@@ -1,6 +1,8 @@
 #include "ping_tab.h"
 #include "ui_ping_tab.h"
 #include "ping_logger_dialog.h"
+#include "ping/ping_log_model.h"
+#include "system/command_task.h"
 #include <QStyle>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -21,6 +23,14 @@ PingTab::PingTab(const QString &logsDirectory, QWidget *parent)
     , m_logsDir(logsDirectory)
 {
     ui->setupUi(this);
+    m_loggerModel = new PingLogModel(this);
+
+    connect(this, &PingTab::logStarted, m_loggerModel, &PingLogModel::sessionStarted);
+    connect(this, &PingTab::logStopped, m_loggerModel, &PingLogModel::sessionStopped);
+    connect(this, &PingTab::logSuccessReceived, m_loggerModel, &PingLogModel::recordSuccess);
+    connect(this, &PingTab::logLossDetected, m_loggerModel, &PingLogModel::recordLoss);
+    connect(this, &PingTab::logInternalTimerTriggered, m_loggerModel, &PingLogModel::recordInternalTimeout);
+
     autoDetectSystemGateway();
     pingProcess = new QProcess(this);
 
@@ -144,20 +154,41 @@ bool PingTab::isPingRunning() const {
     return pingProcess && (pingProcess->state() == QProcess::Running || pingProcess->state() == QProcess::Starting); 
 }
 
+PingLogModel *PingTab::loggerModel() const {
+    return m_loggerModel;
+}
+
 void PingTab::autoDetectSystemGateway() {
-    QString gwIp = "0.0.0.0";
-    QProcess process;
-    process.start("ip", QStringList() << "route" << "show");
-    if (process.waitForFinished()) {
-        QString output = QString::fromUtf8(process.readAllStandardOutput());
-        for (const QString &line : output.split('\n')) {
-            if (line.startsWith("default via")) {
-                QStringList tokens = line.split(" ");
-                if (tokens.size() > 2) { gwIp = tokens.at(2); break; }
+    auto *task = new CommandTask(
+        QStringLiteral("ip"),
+        {QStringLiteral("-4"), QStringLiteral("route"), QStringLiteral("show"),
+         QStringLiteral("default")},
+        5000,
+        this);
+
+    connect(task, &CommandTask::finished, this,
+            [this, task](const CommandResult &result) {
+        if (result.success() && ui->ping_ip_entry->text().trimmed().isEmpty()) {
+            const QString output = QString::fromLocal8Bit(result.standardOutput);
+            bool gatewayFound = false;
+            for (const QString &line : output.split('\n')) {
+                const QStringList tokens = line.split(' ', Qt::SkipEmptyParts);
+                for (int i = 0; i + 1 < tokens.size(); ++i) {
+                    if (tokens.at(i) == QStringLiteral("via")) {
+                        ui->ping_ip_entry->setText(tokens.at(i + 1));
+                        gatewayFound = true;
+                        break;
+                    }
+                }
+                if (gatewayFound) {
+                    break;
+                }
             }
         }
-    }
-    ui->ping_ip_entry->setText(gwIp);
+        task->deleteLater();
+    });
+
+    task->start();
 }
 
 void PingTab::onOctetChanged(int val) {
@@ -189,7 +220,11 @@ void PingTab::togglePing() {
         
         m_userStopped = true;
         pingProcess->terminate();
-        if (!pingProcess->waitForFinished(400)) { pingProcess->kill(); }
+        QTimer::singleShot(750, this, [this]() {
+            if (pingProcess->state() != QProcess::NotRunning) {
+                pingProcess->kill();
+            }
+        });
     } else {
         QString targetIp = ui->ping_ip_entry->text().trimmed();
         if (targetIp.isEmpty()) return;
@@ -283,7 +318,7 @@ void PingTab::parsePingLine(const QString &line) {
 }
 
 void PingTab::checkNetworkLossTimeout() {
-    if (ui->ping_notify_switch->isChecked() && m_wasConnected) {
+    if (m_wasConnected) {
         m_wasConnected = false;
         m_isConnectionLost = true;
         setCurrentPingDanger(true);
@@ -292,7 +327,9 @@ void PingTab::checkNetworkLossTimeout() {
         ui->ping_current_entry->setText("Timeout");
         writeToLog("APP_ALERT", "Connection lost detected by internal application timer (no response for 5000ms).");
         emit logInternalTimerTriggered();
-        emit networkLossDetected(targetHost(), m_lastErrorType);
+        if (ui->ping_notify_switch->isChecked()) {
+            emit networkLossDetected(targetHost(), m_lastErrorType);
+        }
     }
 }
 
