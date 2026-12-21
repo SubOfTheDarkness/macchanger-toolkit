@@ -195,6 +195,7 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     if (m_hasTraySupport) {
         initTray();
     }
+    m_notificationService = new NotificationService(trayIcon, m_hasTraySupport, this);
 
     setWindowIcon(QIcon(":/icon.png")); 
     
@@ -229,16 +230,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     ui->sett_autostart_switch->blockSignals(false);
 
     setWindowTitle(QString("%1 Toolkit").arg(QCoreApplication::applicationName()));
-
-    m_isCentralNotifyLocked = false;
-
-    m_centralNotifyTimer = new QTimer(this);
-    m_centralNotifyTimer->setSingleShot(true);
-    connect(m_centralNotifyTimer, &QTimer::timeout, this, &MacChangerWidget::sendCentralizedNotification);
-
-    m_centralSpamLockTimer = new QTimer(this);
-    m_centralSpamLockTimer->setSingleShot(true);
-    connect(m_centralSpamLockTimer, &QTimer::timeout, this, &MacChangerWidget::unlockNotificationSpamProtection);
 
     if (startInTray) {
         this->hide();
@@ -1034,7 +1025,8 @@ void MacChangerWidget::createNewPingTab() {
     int newIndex = ui->subtabs_ping->addTab(newPingTab, tabTitle);
     ui->subtabs_ping->setCurrentIndex(newIndex);
 
-    connect(newPingTab, &PingTab::networkLossDetected, this, &MacChangerWidget::collectNetworkLossAlert);
+    connect(newPingTab, &PingTab::networkLossDetected,
+            m_notificationService, &NotificationService::collectNetworkLossAlert);
 
     connect(newPingTab, &PingTab::statusChanged, this, [this, newPingTab](bool isRunning) {
         int idx = ui->subtabs_ping->indexOf(newPingTab);
@@ -1263,48 +1255,6 @@ void MacChangerWidget::changeMacFromScanner() {
 
 
 /* Слот перехватывает сигнал падения сети из любого таба */
-void MacChangerWidget::collectNetworkLossAlert(const QString &host, const QString &error) {
-    if (m_isCentralNotifyLocked) return;
-
-    m_alertCache[host] = error;
-
-    if (!m_centralNotifyTimer->isActive()) {
-        m_centralNotifyTimer->start(1000);
-    }
-}
-
-void MacChangerWidget::sendCentralizedNotification() {
-    if (m_alertCache.isEmpty()) return;
-
-    QString hostReport;
-    QMap<QString, QString>::const_iterator it = m_alertCache.constBegin();
-    while (it != m_alertCache.constEnd()) {
-        hostReport.append(QString(" • %1 (%2)\n").arg(it.key(), it.value()));
-        ++it;
-    }
-
-    if (m_hasTraySupport && trayIcon && trayIcon->isVisible()) {
-        trayIcon->showMessage(
-            "MacChanger Network Report",
-            QString("[!] Connection Lost!\nNo response from following hosts:\n\n%1")
-            .arg(hostReport.trimmed()),
-            QSystemTrayIcon::Warning,
-            6000
-        );
-    }
-
-    m_alertCache.clear();
-    m_isCentralNotifyLocked = true;
-    m_centralSpamLockTimer->start(30000);
-}
-
-/* Слот снимает блокировку спама через 30 секунд */
-void MacChangerWidget::unlockNotificationSpamProtection() {
-    m_isCentralNotifyLocked = false;
-}
-
-
-/* Слот для переключения автозапуска */
 void MacChangerWidget::flushArpCache() {
     if (m_arpFlushTask) {
         return;

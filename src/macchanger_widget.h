@@ -5,7 +5,6 @@
 #include <QSettings>
 #include <QRegularExpression>
 #include <QSystemTrayIcon>
-#include <QTimer>
 #include <QMap>
 #include <qobject.h>
 #include "scan_worker.h"
@@ -14,6 +13,7 @@ class CommandTask;
 class MacAddressService;
 class AliasRepository;
 class InterfaceService;
+class NotificationService;
 struct InterfaceDetails;
 
 namespace Ui {
@@ -45,10 +45,6 @@ private slots:
     void loadSystemInterfaces();
     void editAliases();
 
-    void collectNetworkLossAlert(const QString &host, const QString &error);
-    void sendCentralizedNotification();
-    void unlockNotificationSpamProtection();
-
     void startNetworkScan();
     void cancelNetworkScan();
     void onScanFinished(const QVector<DiscoveredDevice> &devices);
@@ -77,10 +73,7 @@ private:
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
-    QTimer *m_centralNotifyTimer;
-    QTimer *m_centralSpamLockTimer;
-    QMap<QString, QString> m_alertCache;
-    bool m_isCentralNotifyLocked;
+    NotificationService *m_notificationService = nullptr;
     bool m_showInterfaceDetails = false;
     QString m_pendingInterfaceSelection;
 
