@@ -68,13 +68,13 @@ set(CPACK_PACKAGE_NAME "macchanger-toolkit")
 set(CPACK_PACKAGE_VERSION "1.0.4")
 set(CPACK_PACKAGE_RELEASE "1")
 set(CPACK_PACKAGE_CONTACT "SubOfTheDarkness <204970490+SubOfTheDarkness@users.noreply.github.com>")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Fast MAC address changer and network ping toolkit")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Linux MAC address manager and local network diagnostics toolkit")
 set(CPACK_PACKAGE_VENDOR "Sub")
 
 set(CPACK_GENERATOR "DEB")
 
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
 
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libqt6widgets6 (>= 6.0), iproute2, iputils-ping, policykit-1")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libqt6widgets6 (>= 6.0), libqt6network6 (>= 6.0), iproute2, iputils-ping, policykit-1")
 
 include(CPack)
