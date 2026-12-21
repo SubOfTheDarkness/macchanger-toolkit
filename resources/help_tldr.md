@@ -1,17 +1,28 @@
-# [04] USER OPERATION QUICK START (TL;DR)
+# [04] QUICK START
 
-A short, straightforward guide on how to control the Toolkit.
+## Change a MAC address
 
-### 1. Spoofing your MAC
-* Pick your card, choose a profile or select `[Enter Custom]`.
-* Click `Rand` for a safe address, click `Apply`, and enter your root password.
-* Click `Default for interface` to restore your hardware-burned MAC.
+1. Select a network interface.
+2. Choose an existing alias or select [Enter Custom].
+3. Use **Rand** to generate a locally administered unicast MAC, or type your own.
+4. Press **Apply** and authenticate when PolicyKit prompts.
 
-### 2. Running a Scan
-* Open the scanner tab, hit `↻`, and wait 1 second.
-* Double-click any empty `Name` cell to link a custom alias, then click `Save to Config`.
-* Click `MacChange` on any row to instantly copy its MAC parameters to the spoofer.
+Use **Edit aliases** to maintain saved names and MAC addresses.
 
-### 3. Monitoring Nodes
-* Open the ping tab, press `+` to open isolated tracking tabs.
-* Click `Start Ping`. Green is healthy, Red is connection dropped.
+## Scan the local network
+
+1. Select the interface in the MAC tab.
+2. Open the Scanner tab and press **↻**.
+3. Watch the progress indicator; use **Cancel scan** to stop.
+4. Edit a device name in the results table and press **Save to Config**.
+5. Select a row and press **MacChange** to load its MAC into the changer.
+
+**Flush ARP** clears the selected interface's IPv4 neighbor cache and requires authentication.
+
+## Monitor a host
+
+1. Open a Ping tab.
+2. Enter a target or press **Gateway** to use the current default IPv4 gateway.
+3. Press **Start Ping**.
+4. Hover over graph points for individual RTT values.
+5. Open **Logger** to view the live session history. The logger continues collecting events while closed.
