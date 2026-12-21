@@ -19,6 +19,7 @@ class ScanWorker final : public QObject {
 
 public:
     explicit ScanWorker(QObject *parent = nullptr);
+    ~ScanWorker() override;
 
     void start(const QString &interfaceName);
     void cancel();

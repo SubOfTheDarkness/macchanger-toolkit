@@ -56,6 +56,9 @@ CommandTask::~CommandTask()
     m_timeoutTimer.stop();
     m_killTimer.stop();
 
+    // Do not emit finished while the owning window is tearing down its UI.
+    QObject::disconnect(&m_process, nullptr, this, nullptr);
+
     if (m_process.state() != QProcess::NotRunning) {
         m_process.kill();
         m_process.waitForFinished(1000);

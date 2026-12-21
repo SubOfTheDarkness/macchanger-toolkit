@@ -13,6 +13,24 @@ ScanWorker::ScanWorker(QObject *parent)
 {
 }
 
+ScanWorker::~ScanWorker()
+{
+    m_running = false;
+
+    const auto processes = findChildren<QProcess *>();
+    for (QProcess *process : processes) {
+        QObject::disconnect(process, nullptr, this, nullptr);
+        if (process->state() != QProcess::NotRunning) {
+            process->kill();
+            process->waitForFinished(1000);
+        }
+        delete process;
+    }
+
+    m_activeProcesses.clear();
+    m_neighborProcess = nullptr;
+}
+
 bool ScanWorker::isRunning() const
 {
     return m_running;
