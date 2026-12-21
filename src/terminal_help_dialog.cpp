@@ -11,7 +11,7 @@
 #include <QProcessEnvironment>
 #include <QKeyEvent>
 
-TerminalHelpDialog::TerminalHelpDialog(QWidget *parent, const QString &title)
+TerminalHelpDialog::TerminalHelpDialog(QWidget *parent, const QString &title, int initialSection)
     : QDialog(parent)
 {
     setWindowTitle(QString("system_info --%1").arg(title.toLower().replace(" ", "_")));
@@ -137,7 +137,7 @@ TerminalHelpDialog::TerminalHelpDialog(QWidget *parent, const QString &title)
 
     connect(menuList, &QListWidget::currentRowChanged, this, loadHelpSection, Qt::QueuedConnection);
     
-    menuList->setCurrentRow(0);
+    menuList->setCurrentRow(qBound(0, initialSection, 3));
 
     QPushButton *btnClose = new QPushButton("exit", this);
     btnClose->setCursor(Qt::PointingHandCursor);
@@ -164,7 +164,7 @@ void TerminalHelpDialog::keyPressEvent(QKeyEvent *event) {
     QDialog::keyPressEvent(event);
 }
 
-void TerminalHelpDialog::showHelp(QWidget *parent, const QString &title) {
-    TerminalHelpDialog *dialog = new TerminalHelpDialog(parent, title);
+void TerminalHelpDialog::showHelp(QWidget *parent, const QString &title, int initialSection) {
+    TerminalHelpDialog *dialog = new TerminalHelpDialog(parent, title, initialSection);
     dialog->exec();
 }

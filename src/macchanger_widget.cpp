@@ -232,6 +232,12 @@ void MacChangerWidget::initConnections() {
     
     connect(ui->mac_default_addr_btn, &QPushButton::clicked, this, &MacChangerWidget::setNativeMac);
     connect(ui->mac_iface_info_btn, &QPushButton::clicked, this, &MacChangerWidget::showInterfaceInfo);
+    connect(ui->mac_help_btn, &QPushButton::clicked, this, [this]() {
+        TerminalHelpDialog::showHelp(this, "MAC Help", 0);
+    });
+    connect(ui->scan_help_lbl, &QPushButton::clicked, this, [this]() {
+        TerminalHelpDialog::showHelp(this, "Scanner Help", 1);
+    });
 
     connect(ui->mac_random_btn, &QPushButton::clicked, this, &MacChangerWidget::handleRandomMac);
     connect(ui->mac_save_btn, &QPushButton::clicked, this, &MacChangerWidget::handleSaveProfile);

@@ -3,6 +3,7 @@
 #include "ping_logger_dialog.h"
 #include "ping/ping_log_model.h"
 #include "system/command_task.h"
+#include "terminal_help_dialog.h"
 #include <QStyle>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -61,6 +62,10 @@ PingTab::PingTab(const QString &logsDirectory, QWidget *parent)
     connect(ui->ping_masc_decrease_btn, &QPushButton::clicked, this, [this]() { onOctetChanged(-1); });
 
     connect(ui->ping_log_clear_btn, &QPushButton::clicked, this, &PingTab::clearCurrentLog);
+
+    connect(ui->ping_help_btn, &QPushButton::clicked, this, [this]() {
+        TerminalHelpDialog::showHelp(this, "Ping Help", 2);
+    });
 
     connect(ui->ping_logger_btn, &QPushButton::clicked, this, [this]() {
         PingLoggerDialog *dialog = new PingLoggerDialog(this, this);

@@ -150,6 +150,16 @@ QLabel#scan_status_lbl {
                </widget>
               </item>
               <item>
+               <widget class="QPushButton" name="mac_help_btn">
+                <property name="toolTip">
+                 <string>Open help for MAC address management</string>
+                </property>
+                <property name="text">
+                 <string>MAC Help</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QLabel" name="info_mac_current_lbl">
                 <property name="text">
                  <string>Current MAC-address:</string>
@@ -423,7 +433,7 @@ border-radius: 3px;
        <item>
         <layout class="QHBoxLayout" name="scan_func_lbl">
          <item>
-          <widget class="QLabel" name="scan_help_lbl">
+          <widget class="QPushButton" name="scan_help_lbl">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -441,7 +451,7 @@ border-radius: 3px;
         4. Select any row and click &lt;b&gt;'MacChange'&lt;/b&gt; to push its data to the main changer tab.</string>
            </property>
            <property name="styleSheet">
-            <string notr="true">QLabel#scan_help_lbl {
+            <string notr="true">QPushButton#scan_help_lbl {
 color: #00C3FF;
 font-weight: bold;
 font-size: 13px;
@@ -453,7 +463,7 @@ min-height: 20px;
 max-height: 20px;
 background-color: transparent;
 }
-QLabel#scan_help_lbl:hover {
+QPushButton#scan_help_lbl:hover {
 background-color: rgba(0, 195, 255, 0.15);
 color: #ffffff;
 border-color: #ffffff;
@@ -461,9 +471,6 @@ border-color: #ffffff;
            </property>
            <property name="text">
             <string>?</string>
-           </property>
-           <property name="alignment">
-            <set>Qt::AlignmentFlag::AlignCenter</set>
            </property>
           </widget>
          </item>
