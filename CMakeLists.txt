@@ -12,6 +12,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
 
 add_executable(macchanger-toolkit
+    src/system/command_task.h
+    src/system/command_task.cpp
     src/main.cpp
     src/macchanger_widget.h
     src/macchanger_widget.cpp

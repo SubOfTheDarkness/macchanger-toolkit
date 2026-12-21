@@ -10,6 +10,8 @@
 #include <qobject.h>
 #include "scan_worker.h"
 
+class CommandTask;
+
 namespace Ui {
     class macchanger_widget;
 }
@@ -60,6 +62,7 @@ private:
     QString externalConfigPath;
     QString sectionName; 
     QSettings *settings;
+    CommandTask *m_macChangeTask = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 

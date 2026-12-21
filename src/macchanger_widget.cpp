@@ -819,52 +819,111 @@ void MacChangerWidget::handleSaveProfile() {
  * в системный интерпретатор с повышением привилегий через утилиту pkexec.
  */
 void MacChangerWidget::applyMacChange() {
-    QString interface = ui->mac_iface_dropbox->currentText();
-    QString profile = ui->mac_alias_dropbox->currentText();
-    if (interface.isEmpty() || profile.isEmpty()) return;
+    if (m_macChangeTask) {
+        return;
+    }
+
+    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
+    const QString profile = ui->mac_alias_dropbox->currentText();
+    if (interface.isEmpty() || profile.isEmpty()) {
+        return;
+    }
 
     QString mac;
     if (profile == "[Enter Custom]") {
         mac = ui->mac_address_entry->text().trimmed().toUpper();
     } else {
-        mac = settings->value(sectionName + "/" + profile).toString();
+        mac = settings->value(sectionName + "/" + profile).toString().trimmed().toUpper();
     }
 
-    QMessageBox::StandardButton reply = QMessageBox::question(this, "Confirmation", 
-                                QString("Change the MAC address to <b>%1</b> on interface <b>%2</b>?").arg(mac, interface),
-                                QMessageBox::Yes|QMessageBox::No);
-    if (reply == QMessageBox::No) return;
+    static const QRegularExpression strictMacRegex(
+        QStringLiteral("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"));
+    if (!strictMacRegex.match(mac).hasMatch()) {
+        QMessageBox::warning(this, "Invalid MAC address",
+                             "The selected profile does not contain a valid MAC address.");
+        return;
+    }
 
-    ui->mac_status_lbl->setText("Status: Requesting root privileges via pkexec...");
+    const QMessageBox::StandardButton reply = QMessageBox::question(
+        this,
+        "Confirmation",
+        QString("Change the MAC address to <b>%1</b> on interface <b>%2</b>?")
+            .arg(mac.toHtmlEscaped(), interface.toHtmlEscaped()),
+        QMessageBox::Yes | QMessageBox::No);
+    if (reply != QMessageBox::Yes) {
+        return;
+    }
+
+    // Keep the command string constant. Interface and MAC are passed as
+    // positional arguments, so neither value is interpreted by the shell.
+    const QString script = QStringLiteral(
+        "ip link set dev \"$1\" down || exit $?\n"
+        "ip link set dev \"$1\" address \"$2\"\n"
+        "address_status=$?\n"
+        "ip link set dev \"$1\" up\n"
+        "up_status=$?\n"
+        "[ \"$address_status\" -eq 0 ] || exit \"$address_status\"\n"
+        "exit \"$up_status\"");
+
+    const QStringList arguments{
+        QStringLiteral("sh"),
+        QStringLiteral("-c"),
+        script,
+        QStringLiteral("macchanger-toolkit"),
+        interface,
+        mac
+    };
+
+    ui->mac_apply_btn->setEnabled(false);
+    ui->mac_status_lbl->setText("Status: Requesting root privileges via PolicyKit...");
     ui->mac_status_lbl->setProperty("state", "default");
     ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
     ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-    QCoreApplication::processEvents();
 
-    QString script = QString(
-        "ip link set dev %1 down\n"
-        "ip link set dev %1 address %2\n"
-        "ip link set dev %1 up\n"
-    ).arg(interface, mac);
+    auto *task = new CommandTask(QStringLiteral("pkexec"), arguments, 30000, this);
+    m_macChangeTask = task;
 
-    QProcess process;
-    process.start("pkexec", QStringList() << "sh"); 
-    process.write(script.toUtf8());
-    process.closeWriteChannel();
+    connect(task, &CommandTask::finished, this,
+            [this, task, interface, mac](const CommandResult &result) {
+        if (m_macChangeTask == task) {
+            m_macChangeTask = nullptr;
+        }
 
-    if (process.waitForFinished() && process.exitCode() == 0) {
-        ui->mac_status_lbl->setText(QString("Status: MAC address changed to %1 on %2!").arg(mac, interface));
-        ui->mac_status_lbl->setProperty("state", "success");
-        QMessageBox::information(this, "Success", "MAC-address successfully changed!");
-        loadSystemInterfaces();
-    } else {
-        ui->mac_status_lbl->setText("Status Error: Execution failed. Permissions denied or link busy.");
-        ui->mac_status_lbl->setProperty("state", "danger");
-        QMessageBox::critical(this, "Error", "Execution error. Check the access rights.");
-    }
-    
-    ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-    ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+        ui->mac_apply_btn->setEnabled(true);
+
+        if (result.success()) {
+            ui->mac_status_lbl->setText(
+                QString("Status: MAC address changed to %1 on %2!").arg(mac, interface));
+            ui->mac_status_lbl->setProperty("state", "success");
+            QMessageBox::information(this, "Success", "MAC address successfully changed.");
+            loadSystemInterfaces();
+        } else {
+            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+            if (details.isEmpty()) {
+                details = result.errorString;
+            }
+            if (details.isEmpty()) {
+                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
+            }
+
+            const QString status = result.timedOut
+                ? QStringLiteral("Status Error: Privileged operation timed out.")
+                : QStringLiteral("Status Error: MAC address change failed.");
+            ui->mac_status_lbl->setText(status);
+            ui->mac_status_lbl->setProperty("state", "danger");
+
+            QMessageBox::critical(
+                this,
+                "MAC address change failed",
+                QString("The operation could not be completed.\n\n%1").arg(details));
+        }
+
+        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
+        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+        task->deleteLater();
+    });
+
+    task->start();
 }
 
 /* 
