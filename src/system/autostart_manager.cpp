@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QStandardPaths>
+#include <QStringConverter>
 #include <QTextStream>
 
 QString AutostartManager::desktopFilePath()

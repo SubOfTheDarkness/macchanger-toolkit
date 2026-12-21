@@ -4,6 +4,8 @@
 #include "terminal_help_dialog.h"
 #include "ping_tab.h"
 #include <QMessageBox>
+#include <QFile>
+#include <QSystemTrayIcon>
 #include <QMap>
 #include <QSettings>
 #include <QCompleter>
@@ -35,7 +37,7 @@
 /* 
  * Конструктор главного окна. Инициализирует разметку UI, устанавливает маску ввода MAC,
  * включает крестики закрытия табов пинга, а также последовательно запускает 
- * инициализацию путей, трея, связей, хоткеев и системных конфигураций.
+ * создание сервисов и конфигурации, инициализацию трея, связей и хоткеев.
  * В конце определяет режим отображения (обычный или скрытый в трей).
  */
 MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidget *parent) 
