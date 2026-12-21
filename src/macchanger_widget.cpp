@@ -47,6 +47,29 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     ui->setupUi(this);
     m_configStore = new ConfigStore(this);
 
+    m_neighborCacheService = new NeighborCacheService(this);
+    connect(m_neighborCacheService, &NeighborCacheService::finished, this,
+            [this](const QString &interface, const CommandResult &result) {
+        ui->scan_flush_arp_btn->setEnabled(true);
+
+        if (result.success()) {
+            ui->scan_status_lbl->setText(
+                QString("IPv4 neighbor cache flushed for %1.").arg(interface));
+        } else {
+            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+            if (details.isEmpty()) {
+                details = result.errorString;
+            }
+            if (details.isEmpty()) {
+                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
+            }
+            const QString status = result.timedOut
+                ? QStringLiteral("Neighbor-cache operation timed out.")
+                : QStringLiteral("Could not clear neighbor cache: %1").arg(details);
+            ui->scan_status_lbl->setText(status);
+        }
+    });
+
     m_interfaceService = new InterfaceService(this);
     connect(m_interfaceService, &InterfaceService::interfacesReady, this,
             [this](const QStringList &interfaces, const QString &error) {
@@ -1307,14 +1330,16 @@ void MacChangerWidget::changeMacFromScanner() {
 
 /* Слот перехватывает сигнал падения сети из любого таба */
 void MacChangerWidget::flushArpCache() {
-    if (m_arpFlushTask) {
+    if (!m_neighborCacheService || m_neighborCacheService->isBusy()) {
         return;
     }
 
     const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
     if (interface.isEmpty()) {
-        QMessageBox::warning(this, "No interface selected",
-                             "Select a network interface before clearing its ARP cache.");
+        QMessageBox::warning(
+            this,
+            "No interface selected",
+            "Select a network interface before clearing its neighbor cache.");
         return;
     }
 
@@ -1332,40 +1357,13 @@ void MacChangerWidget::flushArpCache() {
     ui->scan_status_lbl->setText(
         QString("Clearing IPv4 neighbor cache on %1...").arg(interface));
 
-    auto *task = new CommandTask(
-        QStringLiteral("pkexec"),
-        {QStringLiteral("ip"), QStringLiteral("-4"), QStringLiteral("neigh"),
-         QStringLiteral("flush"), QStringLiteral("dev"), interface},
-        15000,
-        this);
-    m_arpFlushTask = task;
-
-    connect(task, &CommandTask::finished, this,
-            [this, task, interface](const CommandResult &result) {
-        if (m_arpFlushTask == task) {
-            m_arpFlushTask = nullptr;
-            ui->scan_flush_arp_btn->setEnabled(true);
-        }
-
-        if (result.success()) {
-            ui->scan_status_lbl->setText(
-                QString("IPv4 neighbor cache flushed for %1.").arg(interface));
-        } else {
-            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
-            if (details.isEmpty()) {
-                details = result.errorString;
-            }
-            if (details.isEmpty()) {
-                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
-            }
-            ui->scan_status_lbl->setText(
-                QString("Could not clear ARP cache: %1").arg(details));
-        }
-
-        task->deleteLater();
-    });
-
-    task->start();
+    QString error;
+    if (!m_neighborCacheService->flushIpv4(interface, &error)) {
+        ui->scan_flush_arp_btn->setEnabled(true);
+        ui->scan_status_lbl->setText(
+            QString("Could not start neighbor-cache operation: %1")
+                .arg(error.toHtmlEscaped()));
+    }
 }
 
 void MacChangerWidget::onAutostartToggled(bool checked) {

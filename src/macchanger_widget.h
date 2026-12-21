@@ -11,6 +11,7 @@ class MacAddressService;
 class AliasRepository;
 class InterfaceService;
 class NotificationService;
+class NeighborCacheService;
 class ConfigStore;
 struct InterfaceDetails;
 
@@ -64,7 +65,7 @@ private:
     ConfigStore *m_configStore = nullptr;
     MacAddressService *m_macAddressService = nullptr;
     InterfaceService *m_interfaceService = nullptr;
-    CommandTask *m_arpFlushTask = nullptr;
+    NeighborCacheService *m_neighborCacheService = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 

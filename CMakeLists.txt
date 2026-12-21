@@ -22,6 +22,8 @@ add_executable(macchanger-toolkit
     src/alias_repository.cpp
     src/alias_editor_dialog.h
     src/alias_editor_dialog.cpp
+    src/network/neighbor_cache_service.h
+    src/network/neighbor_cache_service.cpp
     src/network/interface_service.h
     src/network/interface_service.cpp
     src/config/config_store.h
