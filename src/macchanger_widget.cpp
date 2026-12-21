@@ -380,51 +380,105 @@ void MacChangerWidget::handleCtrlEnter() {
  * В конце выставляет интерфейс по умолчанию из файла конфигурации.
  */
 void MacChangerWidget::loadSystemInterfaces() {
-    QString currentSelected = ui->mac_iface_dropbox->currentText();
-    ui->mac_iface_dropbox->blockSignals(true);
-    ui->mac_iface_dropbox->clear();
+    if (m_interfaceListTask) {
+        m_interfaceListTask->cancel();
+        m_interfaceListTask = nullptr;
+    }
 
-    QProcess process;
-    process.start("ip", QStringList() << "-o" << "link" << "show");
-    if (process.waitForFinished()) {
-        QString output = QString::fromUtf8(process.readAllStandardOutput());
-        QStringList lines = output.split('\n');
-        QStringList interfaces;
-        for (const QString &line : lines) {
-            if (line.isEmpty()) continue;
-            QStringList parts = line.split(": ");
-            if (parts.size() > 1) { 
-                QString ifaceName = parts.at(1).trimmed();
-                if (ifaceName == "lo") continue; 
-                interfaces.append(ifaceName); 
+    const QString currentSelected = ui->mac_iface_dropbox->currentText();
+    ui->mac_reload_ifaces_btn->setEnabled(false);
+    ui->mac_status_lbl->setText("Status: Reading network interfaces...");
+
+    auto *task = new CommandTask(
+        QStringLiteral("ip"),
+        {QStringLiteral("-o"), QStringLiteral("link"), QStringLiteral("show")},
+        5000,
+        this);
+    m_interfaceListTask = task;
+
+    connect(task, &CommandTask::finished, this,
+            [this, task, currentSelected](const CommandResult &result) {
+        const bool isCurrentTask = (m_interfaceListTask == task);
+        if (isCurrentTask) {
+            m_interfaceListTask = nullptr;
+            ui->mac_reload_ifaces_btn->setEnabled(true);
+        }
+
+        if (isCurrentTask) {
+            if (!result.success()) {
+                QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+                if (details.isEmpty()) {
+                    details = result.errorString;
+                }
+                if (details.isEmpty()) {
+                    details = QStringLiteral("ip exited with code %1.").arg(result.exitCode);
+                }
+
+                ui->mac_status_lbl->setText(
+                    QString("Status Error: Could not list interfaces. %1")
+                        .arg(details.toHtmlEscaped()));
+                ui->mac_status_lbl->setProperty("state", "danger");
+                ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
+                ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+            } else {
+                QStringList interfaces;
+                const QString output = QString::fromLocal8Bit(result.standardOutput);
+                for (const QString &line : output.split('\n')) {
+                    if (line.trimmed().isEmpty()) {
+                        continue;
+                    }
+
+                    const int firstColon = line.indexOf(':');
+                    const int secondColon = line.indexOf(':', firstColon + 1);
+                    if (firstColon < 0 || secondColon < 0) {
+                        continue;
+                    }
+
+                    QString name = line.mid(firstColon + 1,
+                                            secondColon - firstColon - 1).trimmed();
+                    const int peerSuffix = name.indexOf('@');
+                    if (peerSuffix >= 0) {
+                        name.truncate(peerSuffix);
+                    }
+
+                    if (!name.isEmpty() && name != QStringLiteral("lo") &&
+                        !interfaces.contains(name)) {
+                        interfaces.append(name);
+                    }
+                }
+
+                ui->mac_iface_dropbox->blockSignals(true);
+                ui->mac_iface_dropbox->clear();
+                ui->mac_iface_dropbox->addItems(interfaces);
+
+                int index = currentSelected.isEmpty()
+                    ? -1
+                    : ui->mac_iface_dropbox->findText(currentSelected);
+                if (index < 0) {
+                    const QString defaultNet =
+                        settings->value("DEFAULTS/interface", "wlan0").toString();
+                    index = ui->mac_iface_dropbox->findText(defaultNet);
+                }
+                if (index >= 0) {
+                    ui->mac_iface_dropbox->setCurrentIndex(index);
+                }
+                ui->mac_iface_dropbox->blockSignals(false);
+
+                ui->mac_status_lbl->setText("Status: Network interfaces updated.");
+                ui->mac_status_lbl->setProperty("state", "default");
+                ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
+                ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+
+                updateCurrentMac(ui->mac_iface_dropbox->currentText());
             }
         }
-        ui->mac_iface_dropbox->addItems(interfaces);
-    }
 
-    ui->mac_iface_dropbox->blockSignals(false);
+        task->deleteLater();
+    });
 
-    int index = -1;
-    if (!currentSelected.isEmpty()) {
-        index = ui->mac_iface_dropbox->findText(currentSelected);
-    }
-
-    if (index == -1) {
-        QString defaultNet = settings->value("DEFAULTS/interface", "wlan0").toString();
-        index = ui->mac_iface_dropbox->findText(defaultNet);
-    }
-
-    if (index != -1) {
-        ui->mac_iface_dropbox->setCurrentIndex(index);
-    }
-
-    updateCurrentMac(ui->mac_iface_dropbox->currentText());
-
-    ui->mac_status_lbl->setText("Status: Network interfaces updated.");
-    ui->mac_status_lbl->setProperty("state", "default");
-    ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-    ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+    task->start();
 }
+
 
 /* 
  * Сбрасывает текущий объект настроек в ОЗУ, заново перечитывает файл конфигурации с диска, 
@@ -616,33 +670,71 @@ void MacChangerWidget::importConfigAction() {
  * в режиме терминала и выводит туда подробную системную информацию об интерфейсе.
  */
 void MacChangerWidget::showInterfaceInfo() {
-    loadSystemInterfaces();
-    QString interface = ui->mac_iface_dropbox->currentText();
-    if (interface.isEmpty()) return;
-
-    QProcess infoProcess;
-    infoProcess.start("ip", QStringList() << "addr" << "show" << interface);
-    
-    QString rawInfo = "Extended information could not be obtained.";
-    if (infoProcess.waitForFinished()) {
-        rawInfo = QString::fromUtf8(infoProcess.readAllStandardOutput()).trimmed();
+    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
+    if (interface.isEmpty()) {
+        return;
     }
 
-    QDialog *infoDialog = new QDialog(this);
-    infoDialog->setWindowTitle("Interface Info: " + interface);
-    infoDialog->setMinimumSize(450, 250);
+    if (m_interfaceInfoTask) {
+        m_interfaceInfoTask->cancel();
+        m_interfaceInfoTask = nullptr;
+    }
 
-    auto *layout = new QVBoxLayout(infoDialog);
-    QTextEdit *txtInfo = new QTextEdit(infoDialog);
-    txtInfo->setReadOnly(true);
-    txtInfo->setStyleSheet("background-color: #2d3436; color: #00cec9; font-family: monospace; font-size: 11px;");
-    txtInfo->setPlainText(rawInfo);
+    ui->mac_iface_info_btn->setEnabled(false);
+    auto *task = new CommandTask(
+        QStringLiteral("ip"),
+        {QStringLiteral("addr"), QStringLiteral("show"),
+         QStringLiteral("dev"), interface},
+        5000,
+        this);
+    m_interfaceInfoTask = task;
 
-    layout->addWidget(txtInfo);
-    infoDialog->setLayout(layout);
-    infoDialog->setAttribute(Qt::WA_DeleteOnClose); 
-    infoDialog->exec(); 
+    connect(task, &CommandTask::finished, this,
+            [this, task, interface](const CommandResult &result) {
+        const bool isCurrentTask = (m_interfaceInfoTask == task);
+        if (isCurrentTask) {
+            m_interfaceInfoTask = nullptr;
+            ui->mac_iface_info_btn->setEnabled(true);
+        }
+
+        if (isCurrentTask) {
+            QString rawInfo = QString::fromLocal8Bit(result.standardOutput).trimmed();
+            if (!result.success()) {
+                QString error = QString::fromLocal8Bit(result.standardError).trimmed();
+                if (error.isEmpty()) {
+                    error = result.errorString;
+                }
+                if (error.isEmpty()) {
+                    error = QStringLiteral("ip exited with code %1.").arg(result.exitCode);
+                }
+                rawInfo = QString("Could not read interface information:\n%1").arg(error);
+            } else if (rawInfo.isEmpty()) {
+                rawInfo = "No interface information was returned.";
+            }
+
+            auto *infoDialog = new QDialog(this);
+            infoDialog->setWindowTitle("Interface Info: " + interface);
+            infoDialog->setMinimumSize(450, 250);
+
+            auto *layout = new QVBoxLayout(infoDialog);
+            auto *txtInfo = new QTextEdit(infoDialog);
+            txtInfo->setReadOnly(true);
+            txtInfo->setStyleSheet(
+                "background-color: #2d3436; color: #00cec9; "
+                "font-family: monospace; font-size: 11px;");
+            txtInfo->setPlainText(rawInfo);
+
+            layout->addWidget(txtInfo);
+            infoDialog->setAttribute(Qt::WA_DeleteOnClose);
+            infoDialog->show();
+        }
+
+        task->deleteLater();
+    });
+
+    task->start();
 }
+
 
 /* 
  * Срабатывает при смене профиля в выпадающем списке. Если выбран ручной ввод, 
@@ -689,41 +781,79 @@ void MacChangerWidget::updateProfileMac(const QString &profileName) {
  * текущий установленный физический MAC-адрес оборудования для вывода на экран.
  */
 void MacChangerWidget::updateCurrentMac(const QString &interface) {
-    if (interface.isEmpty()) return;
-    
-    QProcess process;
-    process.start("ip", QStringList() << "link" << "show" << interface);
-    
-    if (process.waitForFinished()) {
-        QString output = QString::fromUtf8(process.readAllStandardOutput());
-        bool found = false;
-        
-        for (const QString &line : output.split('\n')) {
-            if (line.contains("ether")) {
-                QRegularExpressionMatch match = macRegex.match(line);
-                if (match.hasMatch()) {
-                    ui->mac_current_lbl->setText(match.captured(0));
+    if (interface.isEmpty()) {
+        return;
+    }
+
+    if (m_currentMacTask) {
+        m_currentMacTask->cancel();
+        m_currentMacTask = nullptr;
+    }
+
+    ui->mac_current_lbl->setText("Reading...");
+    auto *task = new CommandTask(
+        QStringLiteral("ip"),
+        {QStringLiteral("link"), QStringLiteral("show"), QStringLiteral("dev"), interface},
+        5000,
+        this);
+    m_currentMacTask = task;
+
+    connect(task, &CommandTask::finished, this,
+            [this, task, interface](const CommandResult &result) {
+        const bool isCurrentTask = (m_currentMacTask == task);
+        if (isCurrentTask) {
+            m_currentMacTask = nullptr;
+
+            if (!result.success()) {
+                QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+                if (details.isEmpty()) {
+                    details = result.errorString;
+                }
+                if (details.isEmpty()) {
+                    details = QStringLiteral("ip exited with code %1.").arg(result.exitCode);
+                }
+
+                ui->mac_current_lbl->setText("Interface reading error");
+                ui->mac_status_lbl->setText(
+                    QString("Status Error: Could not read %1. %2")
+                        .arg(interface.toHtmlEscaped(), details.toHtmlEscaped()));
+                ui->mac_status_lbl->setProperty("state", "danger");
+            } else {
+                const QString output = QString::fromLocal8Bit(result.standardOutput);
+                bool found = false;
+
+                for (const QString &line : output.split('\n')) {
+                    if (line.contains("link/ether")) {
+                        const QRegularExpressionMatch match = macRegex.match(line);
+                        if (match.hasMatch()) {
+                            ui->mac_current_lbl->setText(match.captured(0).toUpper());
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (found) {
                     ui->mac_status_lbl->setText("Status: Ready");
                     ui->mac_status_lbl->setProperty("state", "default");
-                    ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-                    ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-                    found = true;
-                    break;
+                } else {
+                    ui->mac_current_lbl->setText("Not specified / Dynamic");
+                    ui->mac_status_lbl->setText(
+                        "Status: Virtual or unconfigured link detected.");
+                    ui->mac_status_lbl->setProperty("state", "default");
                 }
             }
+
+            ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
+            ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
         }
-        if (!found) {
-            ui->mac_current_lbl->setText("Not specified / Dynamic");
-            ui->mac_status_lbl->setText("Status: Virtual or unconfigured link detected.");
-        }
-    } else {
-        ui->mac_current_lbl->setText("Interface reading error");
-        ui->mac_status_lbl->setText("Status Error: Failed to query interface via system 'ip' tool.");
-        ui->mac_status_lbl->setProperty("state", "danger");
-        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-    }
+
+        task->deleteLater();
+    });
+
+    task->start();
 }
+
 
 /* 
  * Считывает заводской (родной) MAC-адрес интерфейса из эталонной секции [DEFAULTS] INI-файла. 

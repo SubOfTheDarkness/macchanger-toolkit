@@ -63,6 +63,9 @@ private:
     QString sectionName; 
     QSettings *settings;
     CommandTask *m_macChangeTask = nullptr;
+    CommandTask *m_interfaceListTask = nullptr;
+    CommandTask *m_currentMacTask = nullptr;
+    CommandTask *m_interfaceInfoTask = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
