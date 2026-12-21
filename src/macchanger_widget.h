@@ -2,18 +2,16 @@
 
 #include <QWidget>
 #include <QLabel>
-#include <QSettings>
-#include <QRegularExpression>
-#include <QSystemTrayIcon>
-#include <QMap>
 #include <qobject.h>
 #include "scan_worker.h"
 
 class CommandTask;
+class QSystemTrayIcon;
 class MacAddressService;
 class AliasRepository;
 class InterfaceService;
 class NotificationService;
+class ConfigStore;
 struct InterfaceDetails;
 
 namespace Ui {
@@ -63,10 +61,7 @@ private:
     Ui::macchanger_widget *ui;
     QLabel *statusBarLabel;
 
-    QString externalConfigPath;
-    QString sectionName; 
-    QSettings *settings;
-    AliasRepository *m_aliasRepository = nullptr;
+    ConfigStore *m_configStore = nullptr;
     MacAddressService *m_macAddressService = nullptr;
     InterfaceService *m_interfaceService = nullptr;
     CommandTask *m_arpFlushTask = nullptr;
@@ -79,14 +74,10 @@ private:
 
     ScanWorker *m_scanWorker = nullptr;
 
-    QString pingLogsPath;
-
-    inline static const QRegularExpression macRegex{"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"};
 
     QString generateRandomMac();
     void createNewPingTab();
     void closePingTab(int index);
-    void initPaths();
     void initTray();
     void initConnections();
     void initShortcuts();

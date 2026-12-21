@@ -4,6 +4,8 @@
 #include "terminal_help_dialog.h"
 #include "ping_tab.h"
 #include <QMessageBox>
+#include <QMap>
+#include <QSettings>
 #include <QCompleter>
 #include <QStyle>
 #include <QMenu>
@@ -39,12 +41,11 @@
 MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidget *parent) 
     : QWidget(parent)
     , ui(new Ui::macchanger_widget)
-    , settings(nullptr)
     , trayIcon(nullptr)
     , m_hasTraySupport(hasTraySupport)
 {
-    sectionName = "MAC_ALIASES"; 
     ui->setupUi(this);
+    m_configStore = new ConfigStore(this);
 
     m_interfaceService = new InterfaceService(this);
     connect(m_interfaceService, &InterfaceService::interfacesReady, this,
@@ -70,7 +71,7 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
             : ui->mac_iface_dropbox->findText(m_pendingInterfaceSelection);
         if (index < 0) {
             const QString defaultNet =
-                settings->value("DEFAULTS/interface", "wlan0").toString();
+                m_configStore->settings()->value("DEFAULTS/interface", "wlan0").toString();
             index = ui->mac_iface_dropbox->findText(defaultNet);
         }
         if (index >= 0) {
@@ -190,7 +191,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
 
     ui->mac_address_entry->setInputMask("HH:HH:HH:HH:HH:HH;_");
 
-    initPaths();
     
     if (m_hasTraySupport) {
         initTray();
@@ -244,7 +244,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
  * занятую автоматически сгенерированным классом разметки UI.
  */
 MacChangerWidget::~MacChangerWidget() {
-    delete m_aliasRepository;
     delete ui;
 }
 
@@ -267,44 +266,6 @@ void MacChangerWidget::closeEvent(QCloseEvent *event) {
  * в домашней директории пользователя (~/.config/macchanger/) и пустой файл настроек, 
  * если они отсутствуют. Затем выполняет слияние с дефолтными настройками из ресурсов.
  */
-void MacChangerWidget::initPaths() {
-    externalConfigPath = QDir::homePath() + "/.config/macchanger/address_aliases.ini";
-
-    pingLogsPath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/logs";
-    
-    QFileInfo fileInfo(externalConfigPath);
-    if (!fileInfo.exists()) {
-        QDir().mkpath(fileInfo.absolutePath());
-        QFile file(externalConfigPath);
-        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QTextStream out(&file);
-            out << "; External configuration file. Overrides defaults.\n";
-            out << "[" << sectionName << "]\n";
-            file.close();
-        }
-    }
-
-    settings = new QSettings(externalConfigPath, QSettings::IniFormat, this);
-    if (!m_aliasRepository) {
-        m_aliasRepository = new AliasRepository(settings, sectionName);
-    } else {
-        m_aliasRepository->setSettings(settings);
-    }
-    QSettings fallbackSettings(":/default_config.ini", QSettings::IniFormat);
-    
-    for (const QString &group : fallbackSettings.childGroups()) {
-        fallbackSettings.beginGroup(group);
-        settings->beginGroup(group);
-        for (const QString &key : fallbackSettings.allKeys()) {
-            if (!settings->contains(key)) {
-                settings->setValue(key, fallbackSettings.value(key));
-            }
-        }
-        settings->endGroup();
-        fallbackSettings.endGroup();
-    }
-}
-
 /* 
  * Конструирует системный значок утилиты в трее (области уведомлений) ОС.
  * Задает иконку, всплывающую подсказку, собирает контекстное меню (Deploy, Restart, Exit) 
@@ -417,8 +378,8 @@ void MacChangerWidget::loadConfig() {
     ui->mac_alias_dropbox->clear();
     ui->mac_alias_dropbox->addItem("[Enter Custom]");
 
-    if (m_aliasRepository) {
-        for (const AliasEntry &entry : m_aliasRepository->entries()) {
+    if (m_configStore->aliases()) {
+        for (const AliasEntry &entry : m_configStore->aliases()->entries()) {
             ui->mac_alias_dropbox->addItem(entry.name);
         }
     }
@@ -434,7 +395,7 @@ void MacChangerWidget::loadConfig() {
 
 
 void MacChangerWidget::editAliases() {
-    AliasEditorDialog dialog(m_aliasRepository, this);
+    AliasEditorDialog dialog(m_configStore->aliases(), this);
     const QString previousSelection = ui->mac_alias_dropbox->currentText();
 
     if (dialog.exec() == QDialog::Accepted) {
@@ -566,64 +527,103 @@ void MacChangerWidget::loadSystemInterfaces() {
  * обновляет элементы GUI и выводит информационное окно об успешном завершении операции.
  */
 void MacChangerWidget::reloadConfigAction() {
-    if (settings) {
-        delete settings;
-        settings = nullptr;
+    QString error;
+    if (!m_configStore->reload(&error)) {
+        QMessageBox::critical(
+            this,
+            "Configuration Reload Error",
+            error);
+        return;
     }
-    initPaths();
+
     loadConfig();
     updateProfileMac(ui->mac_alias_dropbox->currentText());
-    QMessageBox::information(this, "Success", "The configuration file has been successfully re‑read from the disk.");
+    QMessageBox::information(
+        this,
+        "Success",
+        "The configuration file has been successfully re-read from the disk.");
 }
 
 void MacChangerWidget::openConfigAction() {
-    bool success = QProcess::startDetached("xdg-open", QStringList() << externalConfigPath);
+    const QString configPath = m_configStore->configFilePath();
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(configPath))) {
+        QMessageBox::warning(
+            this,
+            "Could not open configuration",
+            QString("The configuration file could not be opened:\n%1")
+                .arg(configPath.toHtmlEscaped()));
+    }
 }
 
 void MacChangerWidget::exportConfigAction() {
-    QString savePath = QFileDialog::getSaveFileName(this, 
-        "Export Configuration Backup", 
-        QDir::homePath() + "/macchanger_backup.ini", 
+    const QString savePath = QFileDialog::getSaveFileName(
+        this,
+        "Export Configuration Backup",
+        QDir::homePath() + "/macchanger_backup.ini",
         "Configuration Files (*.ini)");
-
-    if (savePath.isEmpty()) return;
-
-    if (QFile::exists(savePath)) {
-        QFile::remove(savePath);
+    if (savePath.isEmpty()) {
+        return;
     }
 
-    if (QFile::copy(externalConfigPath, savePath)) {
-        QMessageBox::information(this, "Export Success", "Your configuration backup has been saved successfully.");
+    if (QFileInfo::exists(savePath) && !QFile::remove(savePath)) {
+        QMessageBox::critical(
+            this,
+            "Export Error",
+            "The existing destination file could not be replaced.");
+        return;
+    }
+
+    if (QFile::copy(m_configStore->configFilePath(), savePath)) {
+        QMessageBox::information(
+            this,
+            "Export Success",
+            "Your configuration backup has been saved successfully.");
     } else {
-        QMessageBox::critical(this, "Export Error", "Failed to export configuration. Access denied or write error.");
+        QMessageBox::critical(
+            this,
+            "Export Error",
+            "Failed to export configuration. Access denied or write error.");
     }
 }
 
 void MacChangerWidget::importConfigAction() {
-    QString importPath = QFileDialog::getOpenFileName(this, 
-        "Import Configuration Backup", 
-        QDir::homePath(), 
+    const QString importPath = QFileDialog::getOpenFileName(
+        this,
+        "Import Configuration Backup",
+        QDir::homePath(),
         "Configuration Files (*.ini)");
-
-    if (importPath.isEmpty()) return;
+    if (importPath.isEmpty()) {
+        return;
+    }
 
     QSettings backupSettings(importPath, QSettings::IniFormat);
-    
+    backupSettings.sync();
+    if (backupSettings.status() != QSettings::NoError) {
+        QMessageBox::critical(this, "Import Error",
+                              "The selected configuration file could not be read.");
+        return;
+    }
+
     QMap<QString, QString> currentMap;
     QMap<QString, QString> backupMap;
 
-    settings->beginGroup(sectionName);
-    for (const QString &key : settings->allKeys()) {
-        if (!key.startsWith("HELP_")) {
-            currentMap[key] = settings->value(key).toString().trimmed().toUpper();
+    QSettings *currentSettings = m_configStore->settings();
+    currentSettings->beginGroup(QStringLiteral("MAC_ALIASES"));
+    for (const QString &key : currentSettings->allKeys()) {
+        if (!key.startsWith(QStringLiteral("HELP_"))) {
+            currentMap.insert(
+                key,
+                currentSettings->value(key).toString().trimmed().toUpper());
         }
     }
-    settings->endGroup();
+    currentSettings->endGroup();
 
-    backupSettings.beginGroup(sectionName);
+    backupSettings.beginGroup(QStringLiteral("MAC_ALIASES"));
     for (const QString &key : backupSettings.allKeys()) {
-        if (!key.startsWith("HELP_")) {
-            backupMap[key] = backupSettings.value(key).toString().trimmed().toUpper();
+        if (!key.startsWith(QStringLiteral("HELP_"))) {
+            backupMap.insert(
+                key,
+                backupSettings.value(key).toString().trimmed().toUpper());
         }
     }
     backupSettings.endGroup();
@@ -634,116 +634,167 @@ void MacChangerWidget::importConfigAction() {
         QString backupMac;
         QString status;
     };
-    QVector<DiffRecord> diffList;
 
-    for (auto it = backupMap.constBegin(); it != backupMap.constEnd(); ++it) {
-        DiffRecord rec;
-        rec.alias = it.key();
-        rec.backupMac = it.value();
+    QVector<DiffRecord> diffList;
+    for (auto it = backupMap.cbegin(); it != backupMap.cend(); ++it) {
+        DiffRecord record;
+        record.alias = it.key();
+        record.backupMac = it.value();
 
         if (!currentMap.contains(it.key())) {
-            rec.currentMac = "<Not Found>";
-            rec.status = "Added (New)";
-            diffList.append(rec);
-        } else if (currentMap[it.key()] != it.value()) {
-            rec.currentMac = currentMap[it.key()];
-            rec.status = "Modified (Conflict)";
-            diffList.append(rec);
+            record.currentMac = "<Not Found>";
+            record.status = "Added (New)";
+            diffList.append(record);
+        } else if (currentMap.value(it.key()) != it.value()) {
+            record.currentMac = currentMap.value(it.key());
+            record.status = "Modified (Conflict)";
+            diffList.append(record);
         }
     }
 
-    for (auto it = currentMap.constBegin(); it != currentMap.constEnd(); ++it) {
+    for (auto it = currentMap.cbegin(); it != currentMap.cend(); ++it) {
         if (!backupMap.contains(it.key())) {
-            DiffRecord rec;
-            rec.alias = it.key();
-            rec.currentMac = it.value();
-            rec.backupMac = "<Removed>";
-            rec.status = "Removed (Missing)";
-            diffList.append(rec);
+            DiffRecord record;
+            record.alias = it.key();
+            record.currentMac = it.value();
+            record.backupMac = "<Removed>";
+            record.status = "Removed (Missing)";
+            diffList.append(record);
         }
     }
 
     if (diffList.isEmpty()) {
-        QMessageBox::information(this, "Import Info", "The backup file configuration is completely identical to your current settings.");
+        QMessageBox::information(
+            this,
+            "Import Info",
+            "The backup file configuration is completely identical to your current settings.");
         return;
     }
 
-    QDialog *diffDialog = new QDialog(this);
+    auto *diffDialog = new QDialog(this);
     diffDialog->setWindowTitle("Configuration Conflict Analysis (Diff)");
     diffDialog->setMinimumSize(600, 350);
 
-    QVBoxLayout *mainLayout = new QVBoxLayout(diffDialog);
+    auto *mainLayout = new QVBoxLayout(diffDialog);
+    auto *description = new QLabel(
+        "<b>The following differences were detected between your configuration and the backup:</b>",
+        diffDialog);
+    mainLayout->addWidget(description);
 
-    QLabel *descLabel = new QLabel("<b>The following differences were detected between your configuration and the backup:</b>", diffDialog);
-    mainLayout->addWidget(descLabel);
-
-    QTableWidget *diffTable = new QTableWidget(diffDialog);
+    auto *diffTable = new QTableWidget(diffDialog);
     diffTable->setColumnCount(4);
-    diffTable->setHorizontalHeaderLabels(QStringList() << "Alias Name" << "Current System MAC" << "Importing Backup MAC" << "Change Status");
+    diffTable->setHorizontalHeaderLabels(
+        {"Alias Name", "Current System MAC", "Importing Backup MAC", "Change Status"});
     diffTable->setRowCount(diffList.size());
     diffTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     diffTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
     for (int i = 0; i < diffList.size(); ++i) {
-        diffTable->setItem(i, 0, new QTableWidgetItem(diffList[i].alias));
-        diffTable->setItem(i, 1, new QTableWidgetItem(diffList[i].currentMac));
-        diffTable->setItem(i, 2, new QTableWidgetItem(diffList[i].backupMac));
-        
-        QTableWidgetItem *statusItem = new QTableWidgetItem(diffList[i].status);
-        if (diffList[i].status.startsWith("Added")) statusItem->setForeground(QBrush(QColor("#28a745")));
-        else if (diffList[i].status.startsWith("Modified")) statusItem->setForeground(QBrush(QColor("#00C3FF")));
-        else if (diffList[i].status.startsWith("Removed")) statusItem->setForeground(QBrush(QColor("#ff4f4f")));
-        
+        diffTable->setItem(i, 0, new QTableWidgetItem(diffList.at(i).alias));
+        diffTable->setItem(i, 1, new QTableWidgetItem(diffList.at(i).currentMac));
+        diffTable->setItem(i, 2, new QTableWidgetItem(diffList.at(i).backupMac));
+
+        auto *statusItem = new QTableWidgetItem(diffList.at(i).status);
+        if (diffList.at(i).status.startsWith("Added")) {
+            statusItem->setForeground(QBrush(QColor("#28a745")));
+        } else if (diffList.at(i).status.startsWith("Modified")) {
+            statusItem->setForeground(QBrush(QColor("#00C3FF")));
+        } else if (diffList.at(i).status.startsWith("Removed")) {
+            statusItem->setForeground(QBrush(QColor("#ff4f4f")));
+        }
         diffTable->setItem(i, 3, statusItem);
     }
+
     diffTable->resizeColumnsToContents();
     mainLayout->addWidget(diffTable);
 
-    QLabel *questionLabel = new QLabel("<b>Choose your deployment strategy:</b><br>"
-                                       "• <b>Merge:</b> Combine configurations, keeping your local entries and updating conflicts.<br>"
-                                       "• <b>Replace:</b> Completely wipe your current config and replace it with the backup.", diffDialog);
+    auto *questionLabel = new QLabel(
+        "<b>Choose your deployment strategy:</b><br>"
+        "• <b>Merge:</b> Combine configurations, keeping local entries and updating conflicts.<br>"
+        "• <b>Replace:</b> Completely replace the current configuration with the backup.",
+        diffDialog);
     mainLayout->addWidget(questionLabel);
 
-    QHBoxLayout *btnLayout = new QHBoxLayout();
-    QPushButton *btnMerge = new QPushButton("Merge Configs", diffDialog);
-    QPushButton *btnReplace = new QPushButton("Replace Entirely", diffDialog);
-    QPushButton *btnCancel = new QPushButton("Cancel", diffDialog);
+    auto *buttonLayout = new QHBoxLayout();
+    auto *mergeButton = new QPushButton("Merge Configs", diffDialog);
+    auto *replaceButton = new QPushButton("Replace Entirely", diffDialog);
+    auto *cancelButton = new QPushButton("Cancel", diffDialog);
 
-    btnLayout->addWidget(btnMerge);
-    btnLayout->addWidget(btnReplace);
-    btnLayout->addSpacerItem(new QSpacerItem(40, 20, QSizePolicy::Expanding, QSizePolicy::Minimum));
-    btnLayout->addWidget(btnCancel);
-    mainLayout->addLayout(btnLayout);
-
-    diffDialog->setLayout(mainLayout);
+    buttonLayout->addWidget(mergeButton);
+    buttonLayout->addWidget(replaceButton);
+    buttonLayout->addStretch();
+    buttonLayout->addWidget(cancelButton);
+    mainLayout->addLayout(buttonLayout);
 
     int choice = 0;
-    
-    connect(btnMerge, &QPushButton::clicked, [&]() { choice = 1; diffDialog->accept(); });
-    connect(btnReplace, &QPushButton::clicked, [&]() { choice = 2; diffDialog->accept(); });
-    connect(btnCancel, &QPushButton::clicked, [&]() { choice = 0; diffDialog->reject(); });
+    connect(mergeButton, &QPushButton::clicked, diffDialog, [&]() {
+        choice = 1;
+        diffDialog->accept();
+    });
+    connect(replaceButton, &QPushButton::clicked, diffDialog, [&]() {
+        choice = 2;
+        diffDialog->accept();
+    });
+    connect(cancelButton, &QPushButton::clicked, diffDialog, [&]() {
+        choice = 0;
+        diffDialog->reject();
+    });
 
     diffDialog->exec();
     diffDialog->deleteLater();
 
-    if (choice == 0) return;
+    if (choice == 0) {
+        return;
+    }
 
     if (choice == 2) {
-        QFile::remove(externalConfigPath);
-        QFile::copy(importPath, externalConfigPath);
-    } 
-    else if (choice == 1) {
-        settings->beginGroup(sectionName);
-        for (auto it = backupMap.constBegin(); it != backupMap.constEnd(); ++it) {
-            settings->setValue(it.key(), it.value());
+        const QString destination = m_configStore->configFilePath();
+        const QString temporaryPath = destination + QStringLiteral(".import.tmp");
+
+        QFile::remove(temporaryPath);
+        if (!QFile::copy(importPath, temporaryPath)) {
+            QMessageBox::critical(
+                this,
+                "Import Error",
+                "The backup could not be staged for replacement.");
+            return;
         }
-        settings->endGroup();
-        settings->sync();
+
+        if (QFileInfo::exists(destination) && !QFile::remove(destination)) {
+            QFile::remove(temporaryPath);
+            QMessageBox::critical(
+                this,
+                "Import Error",
+                "The current configuration could not be replaced.");
+            return;
+        }
+
+        if (!QFile::rename(temporaryPath, destination)) {
+            QMessageBox::critical(
+                this,
+                "Import Error",
+                "The staged backup could not be moved into place.");
+            return;
+        }
+    } else {
+        currentSettings->beginGroup(QStringLiteral("MAC_ALIASES"));
+        for (auto it = backupMap.cbegin(); it != backupMap.cend(); ++it) {
+            currentSettings->setValue(it.key(), it.value());
+        }
+        currentSettings->endGroup();
+        currentSettings->sync();
+
+        if (currentSettings->status() != QSettings::NoError) {
+            QMessageBox::critical(
+                this,
+                "Import Error",
+                "The imported aliases could not be written to the configuration file.");
+            return;
+        }
     }
 
     reloadConfigAction();
 }
-
 
 /* 
  * Считывает имя выбранной сетевой карты и запускает процесс 'ip addr show'. 
@@ -810,8 +861,8 @@ void MacChangerWidget::updateProfileMac(const QString &profileName) {
     ui->info_mac_alias_address_lbl->setText("Alias MAC:");
     ui->mac_address_entry->setStyleSheet("");
 
-    const QString mac = m_aliasRepository
-        ? m_aliasRepository->macForAlias(profileName)
+    const QString mac = m_configStore->aliases()
+        ? m_configStore->aliases()->macForAlias(profileName)
         : QString();
     ui->mac_alias_address_lbl->setText(mac.isEmpty() ? "Not Found" : mac);
 
@@ -858,7 +909,7 @@ void MacChangerWidget::setNativeMac() {
     }
 
     const QString nativeMac =
-        settings->value("DEFAULTS/" + currentDev).toString().trimmed().toUpper();
+        m_configStore->settings()->value("DEFAULTS/" + currentDev).toString().trimmed().toUpper();
     if (nativeMac.isEmpty()) {
         QMessageBox::information(
             this,
@@ -870,9 +921,9 @@ void MacChangerWidget::setNativeMac() {
 
     const QString aliasName = "default_" + currentDev;
     QString error;
-    if (m_aliasRepository &&
-        m_aliasRepository->macForAlias(aliasName).isEmpty() &&
-        !m_aliasRepository->upsert({}, aliasName, nativeMac, &error)) {
+    if (m_configStore->aliases() &&
+        m_configStore->aliases()->macForAlias(aliasName).isEmpty() &&
+        !m_configStore->aliases()->upsert({}, aliasName, nativeMac, &error)) {
         QMessageBox::warning(this, "Could not save default alias", error);
         return;
     }
@@ -935,8 +986,8 @@ void MacChangerWidget::handleSaveProfile() {
 
     const QString diskKey = AliasRepository::normalizeName(profileName);
     QString error;
-    if (!m_aliasRepository ||
-        !m_aliasRepository->upsert({}, diskKey, currentMacToSave, &error)) {
+    if (!m_configStore->aliases() ||
+        !m_configStore->aliases()->upsert({}, diskKey, currentMacToSave, &error)) {
         QMessageBox::warning(this, "Could not save alias", error);
         return;
     }
@@ -972,8 +1023,8 @@ void MacChangerWidget::applyMacChange() {
 
     const QString mac = profile == "[Enter Custom]"
         ? ui->mac_address_entry->text().trimmed().toUpper()
-        : (m_aliasRepository
-            ? m_aliasRepository->macForAlias(profile)
+        : (m_configStore->aliases()
+            ? m_configStore->aliases()->macForAlias(profile)
             : QString());
 
     if (!MacAddressService::isValidMac(mac)) {
@@ -1017,7 +1068,7 @@ void MacChangerWidget::applyMacChange() {
  * Также подключает лямбда-перехватчик для динамического добавления статуса [Active] к заголовку.
  */
 void MacChangerWidget::createNewPingTab() {
-    PingTab *newPingTab = new PingTab(pingLogsPath, this); 
+    PingTab *newPingTab = new PingTab(m_configStore->logsDirectory(), this); 
     
     int currentTabCount = ui->subtabs_ping->count();
     QString tabTitle = QString("№%1").arg(currentTabCount + 1);
@@ -1137,8 +1188,8 @@ void MacChangerWidget::onScanFinished(const QVector<DiscoveredDevice> &devices) 
     ui->scan_table->setRowCount(devices.size());
 
     QMap<QString, QString> macToNameMap;
-    if (m_aliasRepository) {
-        for (const AliasEntry &entry : m_aliasRepository->entries()) {
+    if (m_configStore->aliases()) {
+        for (const AliasEntry &entry : m_configStore->aliases()->entries()) {
             macToNameMap[entry.mac.toUpper()] = entry.name;
         }
     }
@@ -1189,8 +1240,8 @@ void MacChangerWidget::saveSelectedAlias() {
     const QString macAddress = macItem->text().trimmed().toUpper();
 
     QString error;
-    if (!m_aliasRepository ||
-        !m_aliasRepository->upsert(oldName, newName, macAddress, &error)) {
+    if (!m_configStore->aliases() ||
+        !m_configStore->aliases()->upsert(oldName, newName, macAddress, &error)) {
         QMessageBox::warning(this, "Could not save alias", error);
         return;
     }
@@ -1369,11 +1420,11 @@ void MacChangerWidget::showHelpDialog(){
 }
 
 void MacChangerWidget::openLogsDirAction() {
-    QDesktopServices::openUrl(QUrl::fromLocalFile(pingLogsPath));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(m_configStore->logsDirectory()));
 }
 
 void MacChangerWidget::deleteOldLogsAction() {
-    QDir logsDir(pingLogsPath);
+    QDir logsDir(m_configStore->logsDirectory());
     if (!logsDir.exists()) {
         QMessageBox::information(this, "Delete Logs", "Logs folder is already empty or does not exist.");
         return;
