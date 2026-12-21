@@ -248,7 +248,7 @@ void PingSession::processOutputLine(const QString &line)
     static const QRegularExpression rttRegex(
         QStringLiteral("time=([0-9]+(?:\\.[0-9]+)?)"));
     static const QRegularExpression lossRegex(
-        QStringLiteral("timeout|unreachable|failed|loss"),
+        QStringLiteral("timeout|unreachable|failed"),
         QRegularExpression::CaseInsensitiveOption);
 
     const QRegularExpressionMatch rttMatch = rttRegex.match(line);
@@ -298,10 +298,16 @@ void PingSession::checkNetworkLossTimeout()
     }
 
     m_wasConnected = false;
+    const bool alreadyReportedByPing = m_isConnectionLost;
     m_isConnectionLost = true;
-    ++m_lostPackets;
 
-    emit packetLossReceived(m_lostPackets);
+    // Packet-level timeouts are already counted by processOutputLine().
+    // The timer only adds a synthetic loss when ping produced no loss event.
+    if (!alreadyReportedByPing) {
+        ++m_lostPackets;
+        emit packetLossReceived(m_lostPackets);
+    }
+
     writeToLog(
         QStringLiteral("APP_ALERT"),
         QStringLiteral(
