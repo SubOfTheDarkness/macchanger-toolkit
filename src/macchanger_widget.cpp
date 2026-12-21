@@ -46,6 +46,42 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     sectionName = "MAC_ALIASES"; 
     ui->setupUi(this);
 
+    m_macAddressService = new MacAddressService(this);
+    connect(m_macAddressService, &MacAddressService::finished, this,
+            [this](const QString &interface, const QString &mac,
+                   const CommandResult &result) {
+        ui->mac_apply_btn->setEnabled(true);
+
+        if (result.success()) {
+            ui->mac_status_lbl->setText(
+                QString("Status: MAC address changed to %1 on %2!").arg(mac, interface));
+            ui->mac_status_lbl->setProperty("state", "success");
+            QMessageBox::information(this, "Success", "MAC address successfully changed.");
+            loadSystemInterfaces();
+        } else {
+            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+            if (details.isEmpty()) {
+                details = result.errorString;
+            }
+            if (details.isEmpty()) {
+                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
+            }
+
+            const QString status = result.timedOut
+                ? QStringLiteral("Status Error: Privileged operation timed out.")
+                : QStringLiteral("Status Error: MAC address change failed.");
+            ui->mac_status_lbl->setText(status);
+            ui->mac_status_lbl->setProperty("state", "danger");
+            QMessageBox::critical(
+                this,
+                "MAC address change failed",
+                QString("The operation could not be completed.\n\n%1").arg(details));
+        }
+
+        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
+        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+    });
+
     ui->mac_alias_dropbox->setEditable(true);
     ui->mac_alias_dropbox->setInsertPolicy(QComboBox::NoInsert);
     if (QCompleter *aliasCompleter = ui->mac_alias_dropbox->completer()) {
@@ -1072,7 +1108,7 @@ void MacChangerWidget::handleSaveProfile() {
  * в системный интерпретатор с повышением привилегий через утилиту pkexec.
  */
 void MacChangerWidget::applyMacChange() {
-    if (m_macChangeTask) {
+    if (!m_macAddressService || m_macAddressService->isBusy()) {
         return;
     }
 
@@ -1082,18 +1118,17 @@ void MacChangerWidget::applyMacChange() {
         return;
     }
 
-    QString mac;
-    if (profile == "[Enter Custom]") {
-        mac = ui->mac_address_entry->text().trimmed().toUpper();
-    } else {
-        mac = settings->value(sectionName + "/" + profile).toString().trimmed().toUpper();
-    }
+    const QString mac = profile == "[Enter Custom]"
+        ? ui->mac_address_entry->text().trimmed().toUpper()
+        : (m_aliasRepository
+            ? m_aliasRepository->macForAlias(profile)
+            : QString());
 
-    static const QRegularExpression strictMacRegex(
-        QStringLiteral("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"));
-    if (!strictMacRegex.match(mac).hasMatch()) {
-        QMessageBox::warning(this, "Invalid MAC address",
-                             "The selected profile does not contain a valid MAC address.");
+    if (!MacAddressService::isValidMac(mac)) {
+        QMessageBox::warning(
+            this,
+            "Invalid MAC address",
+            "The selected profile does not contain a valid MAC address.");
         return;
     }
 
@@ -1107,76 +1142,21 @@ void MacChangerWidget::applyMacChange() {
         return;
     }
 
-    // Keep the command string constant. Interface and MAC are passed as
-    // positional arguments, so neither value is interpreted by the shell.
-    const QString script = QStringLiteral(
-        "ip link set dev \"$1\" down || exit $?\n"
-        "ip link set dev \"$1\" address \"$2\"\n"
-        "address_status=$?\n"
-        "ip link set dev \"$1\" up\n"
-        "up_status=$?\n"
-        "[ \"$address_status\" -eq 0 ] || exit \"$address_status\"\n"
-        "exit \"$up_status\"");
-
-    const QStringList arguments{
-        QStringLiteral("sh"),
-        QStringLiteral("-c"),
-        script,
-        QStringLiteral("macchanger-toolkit"),
-        interface,
-        mac
-    };
-
     ui->mac_apply_btn->setEnabled(false);
     ui->mac_status_lbl->setText("Status: Requesting root privileges via PolicyKit...");
     ui->mac_status_lbl->setProperty("state", "default");
     ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
     ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
 
-    auto *task = new CommandTask(QStringLiteral("pkexec"), arguments, 30000, this);
-    m_macChangeTask = task;
-
-    connect(task, &CommandTask::finished, this,
-            [this, task, interface, mac](const CommandResult &result) {
-        if (m_macChangeTask == task) {
-            m_macChangeTask = nullptr;
-        }
-
+    QString error;
+    if (!m_macAddressService->apply(interface, mac, &error)) {
         ui->mac_apply_btn->setEnabled(true);
-
-        if (result.success()) {
-            ui->mac_status_lbl->setText(
-                QString("Status: MAC address changed to %1 on %2!").arg(mac, interface));
-            ui->mac_status_lbl->setProperty("state", "success");
-            QMessageBox::information(this, "Success", "MAC address successfully changed.");
-            loadSystemInterfaces();
-        } else {
-            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
-            if (details.isEmpty()) {
-                details = result.errorString;
-            }
-            if (details.isEmpty()) {
-                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
-            }
-
-            const QString status = result.timedOut
-                ? QStringLiteral("Status Error: Privileged operation timed out.")
-                : QStringLiteral("Status Error: MAC address change failed.");
-            ui->mac_status_lbl->setText(status);
-            ui->mac_status_lbl->setProperty("state", "danger");
-
-            QMessageBox::critical(
-                this,
-                "MAC address change failed",
-                QString("The operation could not be completed.\n\n%1").arg(details));
-        }
-
+        ui->mac_status_lbl->setText(QString("Status Error: %1").arg(error));
+        ui->mac_status_lbl->setProperty("state", "danger");
         ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
         ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-        task->deleteLater();
-    });
-
-    task->start();
+        QMessageBox::warning(this, "Could not start MAC address change", error);
+    }
 }
 
 /* 

@@ -11,6 +11,7 @@
 #include "scan_worker.h"
 
 class CommandTask;
+class MacAddressService;
 class AliasRepository;
 
 namespace Ui {
@@ -68,7 +69,7 @@ private:
     QString sectionName; 
     QSettings *settings;
     AliasRepository *m_aliasRepository = nullptr;
-    CommandTask *m_macChangeTask = nullptr;
+    MacAddressService *m_macAddressService = nullptr;
     CommandTask *m_interfaceListTask = nullptr;
     CommandTask *m_currentMacTask = nullptr;
     CommandTask *m_interfaceInfoTask = nullptr;
