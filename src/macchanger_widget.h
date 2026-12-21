@@ -97,6 +97,4 @@ private:
     void reloadConfigAction();
     void setNativeMac();
     void applyMacChange();
-    void setAutoStart(bool enable);
-    bool isAutoStartEnabled();
 };

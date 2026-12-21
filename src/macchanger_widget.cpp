@@ -226,7 +226,7 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     ui->verticalLayout->addWidget(statusBarLabel);
 
     ui->sett_autostart_switch->blockSignals(true);
-    ui->sett_autostart_switch->setChecked(isAutoStartEnabled());
+    ui->sett_autostart_switch->setChecked(AutostartManager::isEnabled());
     ui->sett_autostart_switch->blockSignals(false);
 
     setWindowTitle(QString("%1 Toolkit").arg(QCoreApplication::applicationName()));
@@ -1318,93 +1318,46 @@ void MacChangerWidget::flushArpCache() {
 }
 
 void MacChangerWidget::onAutostartToggled(bool checked) {
-    setAutoStart(checked);
-}
+    AutostartResult result = AutostartManager::setEnabled(checked);
 
-/* Переключение автозапуска с проверкой на уже существующий экземпляр в автозапуске(в том же файле, другие не учитываются) и попапом на ошибку */
-void MacChangerWidget::setAutoStart(bool enable) {
-    QString autostartDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/autostart";
-    QDir().mkpath(autostartDir);
+    if (result.requiresConfirmation) {
+        const QString action = checked
+            ? QStringLiteral("replace")
+            : QStringLiteral("remove");
+        const QMessageBox::StandardButton reply = QMessageBox::warning(
+            this,
+            "Alternative App Detected",
+            QString("The existing autostart entry points to another application:\n\n"
+                    "%1\n\nDo you want to %2 this entry?")
+                .arg(result.existingExec.toHtmlEscaped(), action),
+            QMessageBox::Yes | QMessageBox::No);
 
-    QString appName = QCoreApplication::applicationName();
-    
-    QString filePath = autostartDir + "/" + appName.toLower() + ".desktop";
-    
-    QString binPath = QCoreApplication::applicationFilePath();
-    QString currentExecPath = binPath.contains(' ') ? QString("\"%1\" --tray").arg(binPath) : QString("%1 --tray").arg(binPath);
-
-    if (enable) {
-        QFile file(filePath);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QMessageBox::critical(this, "Autostart Error", 
-                "Failed to create the autostart file. Please check folder permissions.");
-            
+        if (reply == QMessageBox::Yes) {
+            result = AutostartManager::setEnabled(checked, true);
+        } else {
             ui->sett_autostart_switch->blockSignals(true);
-            ui->sett_autostart_switch->setChecked(false);
+            ui->sett_autostart_switch->setChecked(!checked);
             ui->sett_autostart_switch->blockSignals(false);
             return;
         }
+    }
 
-        QTextStream out(&file);
-        out.setEncoding(QStringConverter::Utf8);
-        
-        out << "[Desktop Entry]\n";
-        out << "Name=MacChanger ToolKit\n";
-        out << "Comment=Fast MAC address changer and network ping toolkit\n";
-        out << "Exec=" << currentExecPath << "\n";
-        out << "Icon=macchanger-toolkit\n";
-        out << "StartupNotify=false\n";
-        out << "Terminal=false\n";
-        out << "Type=Application\n";
-        out << "X-GNOME-Autostart-Phase=Application\n";
-        out << "X-KDE-autostart-phase=2\n";
-        
-        file.close();
-    } else {
-        if (QFile::exists(filePath)) {
-            QFile file(filePath);
-            bool safeToDelete = true;
-            
-            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                QTextStream in(&file);
-                while (!in.atEnd()) {
-                    QString line = in.readLine();
-                    if (line.startsWith("Exec=")) {
-                        QString savedExec = line.mid(5).trimmed();
-                        if (!savedExec.isEmpty() && savedExec != currentExecPath) {
-                            file.close();
-                            
-                            QMessageBox::StandardButton reply = QMessageBox::warning(this, "Alternative App Detected",
-                                "The existing autostart entry points to a different instance or location of this application.\n\n"
-                                "Are you sure you want to delete it anyway?",
-                                QMessageBox::Yes | QMessageBox::No);
+    if (!result.success) {
+        QMessageBox::critical(
+            this,
+            "Autostart Error",
+            result.errorMessage.isEmpty()
+                ? QStringLiteral("The autostart setting could not be updated.")
+                : result.errorMessage);
 
-                            if (reply == QMessageBox::No) {
-                                ui->sett_autostart_switch->blockSignals(true);
-                                ui->sett_autostart_switch->setChecked(true);
-                                ui->sett_autostart_switch->blockSignals(false);
-                                return;
-                            }
-                            break;
-                        }
-                    }
-                }
-                file.close();
-            }
-            
-            QFile::remove(filePath);
-        }
+        ui->sett_autostart_switch->blockSignals(true);
+        ui->sett_autostart_switch->setChecked(!checked);
+        ui->sett_autostart_switch->blockSignals(false);
     }
 }
 
-/* Переключение состояние свитча автозапуска в зависимости от наличия файла */
-bool MacChangerWidget::isAutoStartEnabled() {
-    QString appName = QCoreApplication::applicationName();
-    
-    QString filePath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/autostart/" + appName.toLower() + ".desktop";
-    
-    return QFile::exists(filePath);
-}
+/* Переключение автозапуска с проверкой на уже существующий экземпляр в автозапуске(в том же файле, другие не учитываются) и попапом на ошибку */
+
 
 /* Диалог About(лицензия) */
 void MacChangerWidget::showAboutDialog() {

@@ -12,6 +12,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
 
 add_executable(macchanger-toolkit
+    src/system/autostart_manager.h
+    src/system/autostart_manager.cpp
     src/system/notification_service.h
     src/system/notification_service.cpp
     src/system/command_task.h
