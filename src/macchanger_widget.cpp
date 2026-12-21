@@ -1109,22 +1109,55 @@ void MacChangerWidget::closePingTab(int index) {
 }
 
 void MacChangerWidget::startNetworkScan() {
-    ui->scan_start_btn->setEnabled(false);
-    ui->scan_status_lbl->setText("Scanning network...");
-    
-    ui->scan_progress->setVisible(true);
-    ui->scan_progress->setMaximum(0); 
-    ui->scan_progress->setValue(-1);
+    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
+    if (interface.isEmpty()) {
+        onScanFailed("Select a network interface before scanning.");
+        return;
+    }
 
+    if (m_scanWorker && m_scanWorker->isRunning()) {
+        return;
+    }
+
+    ui->scan_start_btn->setEnabled(false);
+    ui->scan_status_lbl->setText(QString("Scanning interface %1...").arg(interface));
+    ui->scan_progress->setVisible(true);
+    ui->scan_progress->setRange(0, 0);
+    ui->scan_progress->setValue(0);
     ui->scan_table->clearContents();
     ui->scan_table->setRowCount(0);
 
     if (!m_scanWorker) {
         m_scanWorker = new ScanWorker(this);
-        connect(m_scanWorker, &ScanWorker::scanFinished, this, &MacChangerWidget::onScanFinished);
+        connect(m_scanWorker, &ScanWorker::scanProgress, this,
+                [this](int completed, int total) {
+            ui->scan_progress->setRange(0, total);
+            ui->scan_progress->setValue(completed);
+            ui->scan_status_lbl->setText(
+                QString("Scanning network: %1 / %2 hosts...")
+                    .arg(completed)
+                    .arg(total));
+        });
+        connect(m_scanWorker, &ScanWorker::scanFinished,
+                this, &MacChangerWidget::onScanFinished);
+        connect(m_scanWorker, &ScanWorker::scanFailed,
+                this, &MacChangerWidget::onScanFailed);
+        connect(m_scanWorker, &ScanWorker::scanCancelled, this, [this]() {
+            ui->scan_progress->setVisible(false);
+            ui->scan_start_btn->setEnabled(true);
+            ui->scan_status_lbl->setText("Scan cancelled.");
+        });
     }
-    
-    m_scanWorker->start();
+
+    m_scanWorker->start(interface);
+}
+
+
+void MacChangerWidget::onScanFailed(const QString &reason) {
+    ui->scan_progress->setVisible(false);
+    ui->scan_start_btn->setEnabled(true);
+    ui->scan_status_lbl->setText(
+        QString("Scan failed: %1").arg(reason.toHtmlEscaped()));
 }
 
 void MacChangerWidget::onScanFinished(const QVector<DiscoveredDevice> &devices) {

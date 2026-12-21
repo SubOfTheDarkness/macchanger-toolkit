@@ -1,29 +1,51 @@
 #pragma once
 
-#include <QThread>
-#include <QVector>
+#include <QObject>
+#include <QHash>
 #include <QString>
-#include <QPair>
+#include <QVector>
+
+class QProcess;
 
 struct DiscoveredDevice {
     QString ip;
     QString mac;
 };
 
-class ScanWorker : public QThread {
+// Asynchronous, bounded-concurrency scanner for one explicitly selected
+// Linux network interface.
+class ScanWorker final : public QObject {
     Q_OBJECT
 
 public:
     explicit ScanWorker(QObject *parent = nullptr);
 
-signals:
-    void scanFinished(const QVector<DiscoveredDevice> &devices);
+    void start(const QString &interfaceName);
+    void cancel();
+    bool isRunning() const;
 
-protected:
-    void run() override;
+signals:
+    void scanProgress(int completed, int total);
+    void scanFinished(const QVector<DiscoveredDevice> &devices);
+    void scanFailed(const QString &reason);
+    void scanCancelled();
 
 private:
-    QString getLocalSubnet();
-    void pingIpRange(const QString &subnetBase);
-    QVector<DiscoveredDevice> parseSystemArpCache();
+    bool buildTargets(const QString &interfaceName, QString *errorMessage);
+    void launchPendingProbes();
+    void finishProbe(QProcess *process);
+    void readNeighborTable();
+    QVector<DiscoveredDevice> parseNeighborTable(const QString &output) const;
+
+    QString m_interfaceName;
+    QVector<QString> m_targets;
+    int m_nextTarget = 0;
+    int m_completed = 0;
+    int m_total = 0;
+    int m_maxConcurrentProbes = 24;
+    bool m_running = false;
+    bool m_finalizing = false;
+
+    QHash<QProcess *, QString> m_activeProcesses;
+    QProcess *m_neighborProcess = nullptr;
 };

@@ -45,6 +45,7 @@ private slots:
 
     void startNetworkScan();
     void onScanFinished(const QVector<DiscoveredDevice> &devices);
+    void onScanFailed(const QString &reason);
     void saveSelectedAlias();
     void changeMacFromScanner();
 
