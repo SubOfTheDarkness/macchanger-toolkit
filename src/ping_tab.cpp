@@ -6,6 +6,8 @@
 #include <QStyle>
 #include <QMessageBox>
 #include <QStandardPaths>
+#include <QHostAddress>
+#include <QAbstractSocket>
 #include <QDir>
 #include <QDateTime>
 #include <QUuid>
@@ -32,6 +34,9 @@ PingTab::PingTab(const QString &logsDirectory, QWidget *parent)
     connect(this, &PingTab::logInternalTimerTriggered, m_loggerModel, &PingLogModel::recordInternalTimeout);
 
     autoDetectSystemGateway();
+    connect(ui->ping_gateway_btn, &QPushButton::clicked, this, [this]() {
+        autoDetectSystemGateway(true);
+    });
     pingProcess = new QProcess(this);
 
     QDir().mkpath(m_logsDir);
@@ -158,38 +163,82 @@ PingLogModel *PingTab::loggerModel() const {
     return m_loggerModel;
 }
 
-void PingTab::autoDetectSystemGateway() {
+void PingTab::autoDetectSystemGateway(bool overwriteCurrent) {
+    if (m_gatewayTask) {
+        return;
+    }
+
+    ui->ping_gateway_btn->setEnabled(false);
     auto *task = new CommandTask(
         QStringLiteral("ip"),
         {QStringLiteral("-4"), QStringLiteral("route"), QStringLiteral("show"),
          QStringLiteral("default")},
         5000,
         this);
+    m_gatewayTask = task;
 
     connect(task, &CommandTask::finished, this,
-            [this, task](const CommandResult &result) {
-        if (result.success() && ui->ping_ip_entry->text().trimmed().isEmpty()) {
+            [this, task, overwriteCurrent](const CommandResult &result) {
+        if (m_gatewayTask == task) {
+            m_gatewayTask = nullptr;
+            ui->ping_gateway_btn->setEnabled(true);
+        }
+
+        QString gatewayAddress;
+        if (result.success()) {
             const QString output = QString::fromLocal8Bit(result.standardOutput);
-            bool gatewayFound = false;
             for (const QString &line : output.split('\n')) {
                 const QStringList tokens = line.split(' ', Qt::SkipEmptyParts);
                 for (int i = 0; i + 1 < tokens.size(); ++i) {
-                    if (tokens.at(i) == QStringLiteral("via")) {
-                        ui->ping_ip_entry->setText(tokens.at(i + 1));
-                        gatewayFound = true;
-                        break;
+                    if (tokens.at(i) != QStringLiteral("via")) {
+                        continue;
                     }
+
+                    QHostAddress address;
+                    if (address.setAddress(tokens.at(i + 1)) &&
+                        address.protocol() == QAbstractSocket::IPv4Protocol) {
+                        gatewayAddress = address.toString();
+                    }
+                    break;
                 }
-                if (gatewayFound) {
+
+                if (!gatewayAddress.isEmpty()) {
                     break;
                 }
             }
         }
+
+        if (!gatewayAddress.isEmpty()) {
+            if (overwriteCurrent || ui->ping_ip_entry->text().trimmed().isEmpty()) {
+                ui->ping_ip_entry->setText(gatewayAddress);
+            }
+            if (overwriteCurrent) {
+                ui->ping_status_lbl->setText(
+                    QString("Status: Default gateway set to %1").arg(gatewayAddress));
+                ui->ping_status_lbl->setProperty("state", "default");
+                ui->ping_status_lbl->style()->unpolish(ui->ping_status_lbl);
+                ui->ping_status_lbl->style()->polish(ui->ping_status_lbl);
+            }
+        } else if (overwriteCurrent) {
+            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+            if (details.isEmpty()) {
+                details = result.errorString;
+            }
+            ui->ping_status_lbl->setText(
+                details.isEmpty()
+                    ? QStringLiteral("Status: No default IPv4 gateway found.")
+                    : QStringLiteral("Status: Could not read gateway: %1").arg(details));
+            ui->ping_status_lbl->setProperty("state", "default");
+            ui->ping_status_lbl->style()->unpolish(ui->ping_status_lbl);
+            ui->ping_status_lbl->style()->polish(ui->ping_status_lbl);
+        }
+
         task->deleteLater();
     });
 
     task->start();
 }
+
 
 void PingTab::onOctetChanged(int val) {
     QString currentIp = ui->ping_ip_entry->text().trimmed();

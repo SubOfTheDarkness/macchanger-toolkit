@@ -7,6 +7,7 @@
 #include <QFile>
 
 class PingLogModel;
+class CommandTask;
 
 namespace Ui {
     class ping_tab;
@@ -45,6 +46,7 @@ private slots:
 private:
     Ui::ping_tab *ui;
     PingLogModel *m_loggerModel = nullptr;
+    CommandTask *m_gatewayTask = nullptr;
     QProcess *pingProcess;
     bool m_userStopped;
 
@@ -64,7 +66,7 @@ private:
     void writeToLog(const QString &category, const QString &message);
 
     QString formatRttValue(double rttMs);
-    void autoDetectSystemGateway();
+    void autoDetectSystemGateway(bool overwriteCurrent = false);
     void parsePingLine(const QString &line);
     void setCurrentPingDanger(bool isDanger);
 };
