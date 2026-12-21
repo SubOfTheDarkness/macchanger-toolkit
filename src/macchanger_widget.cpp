@@ -246,6 +246,7 @@ void MacChangerWidget::initConnections() {
     connect(ui->sett_ping_logs_delete_btn, &QPushButton::clicked, this, &MacChangerWidget::deleteOldLogsAction); 
 
     connect(ui->scan_start_btn, &QPushButton::clicked, this, &MacChangerWidget::startNetworkScan);
+    connect(ui->scan_flush_arp_btn, &QPushButton::clicked, this, &MacChangerWidget::flushArpCache);
     connect(ui->scan_save_btn, &QPushButton::clicked, this, &MacChangerWidget::saveSelectedAlias);
     connect(ui->scan_macchage_btn, &QPushButton::clicked, this, &MacChangerWidget::changeMacFromScanner);
 
@@ -724,7 +725,7 @@ void MacChangerWidget::showInterfaceInfo() {
     ui->mac_iface_info_btn->setEnabled(false);
     auto *task = new CommandTask(
         QStringLiteral("ip"),
-        {QStringLiteral("addr"), QStringLiteral("show"),
+        {QStringLiteral("-d"), QStringLiteral("link"), QStringLiteral("show"),
          QStringLiteral("dev"), interface},
         5000,
         this);
@@ -857,7 +858,8 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
     ui->mac_current_lbl->setText("Reading...");
     auto *task = new CommandTask(
         QStringLiteral("ip"),
-        {QStringLiteral("link"), QStringLiteral("show"), QStringLiteral("dev"), interface},
+        {QStringLiteral("-d"), QStringLiteral("link"), QStringLiteral("show"),
+         QStringLiteral("dev"), interface},
         5000,
         this);
     m_currentMacTask = task;
@@ -878,6 +880,8 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
                 }
 
                 ui->mac_current_lbl->setText("Interface reading error");
+                ui->mac_permaddr_lbl->setText("—");
+                ui->mac_altname_lbl->setText("—");
                 ui->mac_status_lbl->setText(
                     QString("Status Error: Could not read %1. %2")
                         .arg(interface.toHtmlEscaped(), details.toHtmlEscaped()));
@@ -885,6 +889,13 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
             } else {
                 const QString output = QString::fromLocal8Bit(result.standardOutput);
                 bool found = false;
+                QString permanentMac;
+                QStringList alternativeNames;
+
+                static const QRegularExpression permanentMacRegex(
+                    QStringLiteral("\\bpermaddr\\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})"));
+                static const QRegularExpression alternativeNameRegex(
+                    QStringLiteral("\\baltname\\s+(\\S+)"));
 
                 for (const QString &line : output.split('\n')) {
                     if (line.contains("link/ether")) {
@@ -892,10 +903,26 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
                         if (match.hasMatch()) {
                             ui->mac_current_lbl->setText(match.captured(0).toUpper());
                             found = true;
-                            break;
                         }
                     }
+
+                    const auto permanentMatch = permanentMacRegex.match(line);
+                    if (permanentMatch.hasMatch()) {
+                        permanentMac = permanentMatch.captured(1).toUpper();
+                    }
+
+                    auto nameMatch = alternativeNameRegex.match(line);
+                    if (nameMatch.hasMatch()) {
+                        alternativeNames.append(nameMatch.captured(1));
+                    }
                 }
+
+                ui->mac_permaddr_lbl->setText(
+                    permanentMac.isEmpty() ? "Not reported" : permanentMac);
+                ui->mac_altname_lbl->setText(
+                    alternativeNames.isEmpty()
+                        ? "—"
+                        : alternativeNames.join(", "));
 
                 if (found) {
                     ui->mac_status_lbl->setText("Status: Ready");
@@ -1411,6 +1438,68 @@ void MacChangerWidget::unlockNotificationSpamProtection() {
 
 
 /* Слот для переключения автозапуска */
+void MacChangerWidget::flushArpCache() {
+    if (m_arpFlushTask) {
+        return;
+    }
+
+    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
+    if (interface.isEmpty()) {
+        QMessageBox::warning(this, "No interface selected",
+                             "Select a network interface before clearing its ARP cache.");
+        return;
+    }
+
+    const QMessageBox::StandardButton reply = QMessageBox::question(
+        this,
+        "Clear ARP cache",
+        QString("Flush IPv4 neighbor entries for interface <b>%1</b>?")
+            .arg(interface.toHtmlEscaped()),
+        QMessageBox::Yes | QMessageBox::No);
+    if (reply != QMessageBox::Yes) {
+        return;
+    }
+
+    ui->scan_flush_arp_btn->setEnabled(false);
+    ui->scan_status_lbl->setText(
+        QString("Clearing IPv4 neighbor cache on %1...").arg(interface));
+
+    auto *task = new CommandTask(
+        QStringLiteral("pkexec"),
+        {QStringLiteral("ip"), QStringLiteral("-4"), QStringLiteral("neigh"),
+         QStringLiteral("flush"), QStringLiteral("dev"), interface},
+        15000,
+        this);
+    m_arpFlushTask = task;
+
+    connect(task, &CommandTask::finished, this,
+            [this, task, interface](const CommandResult &result) {
+        if (m_arpFlushTask == task) {
+            m_arpFlushTask = nullptr;
+            ui->scan_flush_arp_btn->setEnabled(true);
+        }
+
+        if (result.success()) {
+            ui->scan_status_lbl->setText(
+                QString("IPv4 neighbor cache flushed for %1.").arg(interface));
+        } else {
+            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
+            if (details.isEmpty()) {
+                details = result.errorString;
+            }
+            if (details.isEmpty()) {
+                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
+            }
+            ui->scan_status_lbl->setText(
+                QString("Could not clear ARP cache: %1").arg(details));
+        }
+
+        task->deleteLater();
+    });
+
+    task->start();
+}
+
 void MacChangerWidget::onAutostartToggled(bool checked) {
     setAutoStart(checked);
 }

@@ -172,6 +172,37 @@ border-radius: 3px;
                 </property>
                </widget>
               </item>
+              <item>
+               <widget class="QLabel" name="info_mac_permaddr_lbl">
+                <property name="text">
+                 <string>Permanent MAC (permaddr):</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="mac_permaddr_lbl">
+                <property name="text">
+                 <string>Not reported</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="info_mac_altname_lbl">
+                <property name="text">
+                 <string>Alternative interface names:</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="mac_altname_lbl">
+                <property name="text">
+                 <string>—</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
              </layout>
             </widget>
            </item>
@@ -481,6 +512,16 @@ border-color: #ffffff;
            </property>
            <property name="text">
             <string>↻</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="scan_flush_arp_btn">
+           <property name="toolTip">
+            <string>Clear IPv4 neighbor cache for the selected interface (requires authentication)</string>
+           </property>
+           <property name="text">
+            <string>Flush ARP</string>
            </property>
           </widget>
          </item>

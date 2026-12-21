@@ -34,6 +34,7 @@ private slots:
     void handleCtrlShiftW();
     void handleCtrlEnter();
     void onAutostartToggled(bool checked);
+    void flushArpCache();
     void showAboutDialog();
     void showHelpDialog();
     void handleRandomMac();
@@ -70,6 +71,7 @@ private:
     CommandTask *m_interfaceListTask = nullptr;
     CommandTask *m_currentMacTask = nullptr;
     CommandTask *m_interfaceInfoTask = nullptr;
+    CommandTask *m_arpFlushTask = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
