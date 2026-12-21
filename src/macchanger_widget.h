@@ -11,6 +11,7 @@
 #include "scan_worker.h"
 
 class CommandTask;
+class AliasRepository;
 
 namespace Ui {
     class macchanger_widget;
@@ -38,6 +39,7 @@ private slots:
     void handleRandomMac();
     void handleSaveProfile();
     void loadSystemInterfaces();
+    void editAliases();
 
     void collectNetworkLossAlert(const QString &host, const QString &error);
     void sendCentralizedNotification();
@@ -63,6 +65,7 @@ private:
     QString externalConfigPath;
     QString sectionName; 
     QSettings *settings;
+    AliasRepository *m_aliasRepository = nullptr;
     CommandTask *m_macChangeTask = nullptr;
     CommandTask *m_interfaceListTask = nullptr;
     CommandTask *m_currentMacTask = nullptr;

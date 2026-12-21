@@ -4,6 +4,7 @@
 #include "terminal_help_dialog.h"
 #include "ping_tab.h"
 #include <QMessageBox>
+#include <QCompleter>
 #include <QStyle>
 #include <QMenu>
 #include <QCloseEvent>
@@ -44,6 +45,14 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
 {
     sectionName = "MAC_ALIASES"; 
     ui->setupUi(this);
+
+    ui->mac_alias_dropbox->setEditable(true);
+    ui->mac_alias_dropbox->setInsertPolicy(QComboBox::NoInsert);
+    if (QCompleter *aliasCompleter = ui->mac_alias_dropbox->completer()) {
+        aliasCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+        aliasCompleter->setFilterMode(Qt::MatchContains);
+        aliasCompleter->setCompletionMode(QCompleter::PopupCompletion);
+    }
 
     ui->mac_address_entry->setInputMask("HH:HH:HH:HH:HH:HH;_");
 
@@ -110,6 +119,7 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
  * занятую автоматически сгенерированным классом разметки UI.
  */
 MacChangerWidget::~MacChangerWidget() {
+    delete m_aliasRepository;
     delete ui;
 }
 
@@ -150,6 +160,11 @@ void MacChangerWidget::initPaths() {
     }
 
     settings = new QSettings(externalConfigPath, QSettings::IniFormat, this);
+    if (!m_aliasRepository) {
+        m_aliasRepository = new AliasRepository(settings, sectionName);
+    } else {
+        m_aliasRepository->setSettings(settings);
+    }
     QSettings fallbackSettings(":/default_config.ini", QSettings::IniFormat);
     
     for (const QString &group : fallbackSettings.childGroups()) {
@@ -206,6 +221,7 @@ void MacChangerWidget::initConnections() {
     connect(ui->mac_iface_dropbox, &QComboBox::currentTextChanged, this, &MacChangerWidget::updateCurrentMac);
     connect(ui->mac_reload_ifaces_btn, &QPushButton::clicked, this, &MacChangerWidget::loadSystemInterfaces);
     connect(ui->mac_alias_dropbox, &QComboBox::currentTextChanged, this, &MacChangerWidget::updateProfileMac);
+    connect(ui->mac_alias_edit_btn, &QPushButton::clicked, this, &MacChangerWidget::editAliases);
     
     connect(ui->cfg_reload_btn, &QPushButton::clicked, this, &MacChangerWidget::reloadConfigAction);
     connect(ui->cfg_open_btn, &QPushButton::clicked, this, &MacChangerWidget::openConfigAction);
@@ -263,16 +279,41 @@ void MacChangerWidget::initConnections() {
  * и заполняет ими выпадающий список на форме, предварительно добавив пункт кастомного ввода.
  */
 void MacChangerWidget::loadConfig() {
-    settings->beginGroup(sectionName);
+    const QString previousSelection = ui->mac_alias_dropbox->currentText();
+    ui->mac_alias_dropbox->blockSignals(true);
     ui->mac_alias_dropbox->clear();
     ui->mac_alias_dropbox->addItem("[Enter Custom]");
-    
-    for (const QString &key : settings->allKeys()) {
-        if (!key.startsWith("HELP_")) {
-            ui->mac_alias_dropbox->addItem(key);
+
+    if (m_aliasRepository) {
+        for (const AliasEntry &entry : m_aliasRepository->entries()) {
+            ui->mac_alias_dropbox->addItem(entry.name);
         }
     }
-    settings->endGroup();
+
+    int index = ui->mac_alias_dropbox->findText(previousSelection, Qt::MatchFixedString);
+    if (index < 0) {
+        index = 0;
+    }
+    ui->mac_alias_dropbox->setCurrentIndex(index);
+    ui->mac_alias_dropbox->blockSignals(false);
+    updateProfileMac(ui->mac_alias_dropbox->currentText());
+}
+
+
+void MacChangerWidget::editAliases() {
+    AliasEditorDialog dialog(m_aliasRepository, this);
+    const QString previousSelection = ui->mac_alias_dropbox->currentText();
+
+    if (dialog.exec() == QDialog::Accepted) {
+        loadConfig();
+        const int index = ui->mac_alias_dropbox->findText(previousSelection,
+                                                           Qt::MatchFixedString);
+        if (index >= 0) {
+            ui->mac_alias_dropbox->setCurrentIndex(index);
+        } else {
+            ui->mac_alias_dropbox->setCurrentIndex(0);
+        }
+    }
 }
 
 /* 
@@ -742,38 +783,61 @@ void MacChangerWidget::showInterfaceInfo() {
  * а в лейбл выводится MAC-адрес алиаса. В случае битого адреса в конфиге лейбл подсвечивается красным.
  */
 void MacChangerWidget::updateProfileMac(const QString &profileName) {
-    if (profileName.isEmpty()) return;
+    if (profileName.isEmpty()) {
+        return;
+    }
 
     if (profileName == "[Enter Custom]") {
         ui->mac_alias_address_lbl->hide();
         ui->info_mac_alias_address_lbl->setText("Enter custom address:");
-        ui->mac_address_entry->show(); 
+        ui->mac_address_entry->show();
         ui->mac_random_btn->show();
         ui->mac_save_btn->show();
-        bool isValid = ui->mac_address_entry->hasAcceptableInput();
+
+        const bool isValid = ui->mac_address_entry->hasAcceptableInput();
         ui->mac_apply_btn->setEnabled(isValid);
         ui->mac_save_btn->setEnabled(isValid);
-    } 
-    else {
-        ui->mac_address_entry->hide(); 
+        return;
+    }
+
+    const int selectedIndex = ui->mac_alias_dropbox->currentIndex();
+    if (selectedIndex < 0) {
+        const int exactMatch = ui->mac_alias_dropbox->findText(
+            profileName, Qt::MatchFixedString);
+        if (exactMatch >= 0) {
+            ui->mac_alias_dropbox->setCurrentIndex(exactMatch);
+            return;
+        }
+
+        ui->mac_alias_address_lbl->hide();
+        ui->info_mac_alias_address_lbl->setText("Search and select an alias:");
+        ui->mac_address_entry->hide();
         ui->mac_random_btn->hide();
         ui->mac_save_btn->hide();
-        ui->mac_alias_address_lbl->show();
-        ui->info_mac_alias_address_lbl->setText("Alias MAC:");
-        ui->mac_address_entry->setStyleSheet(""); 
-        
-        QString mac = settings->value(sectionName + "/" + profileName).toString().trimmed();
-        ui->mac_alias_address_lbl->setText(mac.isEmpty() ? "Not Found" : mac);
-
-        bool isConfigMacValid = macRegex.match(mac).hasMatch();
-        
-        ui->mac_apply_btn->setEnabled(isConfigMacValid);
-        ui->mac_alias_address_lbl->setProperty("error", !isConfigMacValid);
-        
-        ui->mac_alias_address_lbl->style()->unpolish(ui->mac_alias_address_lbl);
-        ui->mac_alias_address_lbl->style()->polish(ui->mac_alias_address_lbl);
+        ui->mac_apply_btn->setEnabled(false);
+        return;
     }
+
+    ui->mac_address_entry->hide();
+    ui->mac_random_btn->hide();
+    ui->mac_save_btn->hide();
+    ui->mac_alias_address_lbl->show();
+    ui->info_mac_alias_address_lbl->setText("Alias MAC:");
+    ui->mac_address_entry->setStyleSheet("");
+
+    const QString mac = m_aliasRepository
+        ? m_aliasRepository->macForAlias(profileName)
+        : QString();
+    ui->mac_alias_address_lbl->setText(mac.isEmpty() ? "Not Found" : mac);
+
+    const bool isConfigMacValid = AliasRepository::isValidMac(mac);
+    ui->mac_apply_btn->setEnabled(isConfigMacValid);
+    ui->mac_alias_address_lbl->setProperty("error", !isConfigMacValid);
+
+    ui->mac_alias_address_lbl->style()->unpolish(ui->mac_alias_address_lbl);
+    ui->mac_alias_address_lbl->style()->polish(ui->mac_alias_address_lbl);
 }
+
 
 /* 
  * Запускает команду 'ip link show' для конкретного сетевого интерфейса ОС Linux. 
@@ -861,26 +925,38 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
  * избавляя от необходимости прописывать его вручную.
  */
 void MacChangerWidget::setNativeMac() {
-    QString currentDev = ui->mac_iface_dropbox->currentText(); 
-    if (currentDev.isEmpty()) return;
-
-    QString nativeMac = settings->value("DEFAULTS/" + currentDev).toString().trimmed();
-    if (nativeMac.isEmpty()) {
-        QMessageBox::information(this, "No data", 
-            QString("In the config, under the [DEFAULTS] section, no address for <b>%1</b> was found.").arg(currentDev));
+    const QString currentDev = ui->mac_iface_dropbox->currentText();
+    if (currentDev.isEmpty()) {
         return;
     }
 
-    int existIndex = ui->mac_alias_dropbox->findText("default_" + currentDev); 
-    if (existIndex != -1) {
-        ui->mac_alias_dropbox->setCurrentIndex(existIndex);
-    } else {
-        settings->setValue(sectionName + "/default_" + currentDev, nativeMac);
-        settings->sync();
-        loadConfig(); 
-        ui->mac_alias_dropbox->setCurrentText("default_" + currentDev);
+    const QString nativeMac =
+        settings->value("DEFAULTS/" + currentDev).toString().trimmed().toUpper();
+    if (nativeMac.isEmpty()) {
+        QMessageBox::information(
+            this,
+            "No data",
+            QString("No default MAC address for interface %1 was found in [DEFAULTS].")
+                .arg(currentDev.toHtmlEscaped()));
+        return;
+    }
+
+    const QString aliasName = "default_" + currentDev;
+    QString error;
+    if (m_aliasRepository &&
+        m_aliasRepository->macForAlias(aliasName).isEmpty() &&
+        !m_aliasRepository->upsert({}, aliasName, nativeMac, &error)) {
+        QMessageBox::warning(this, "Could not save default alias", error);
+        return;
+    }
+
+    loadConfig();
+    const int index = ui->mac_alias_dropbox->findText(aliasName, Qt::MatchFixedString);
+    if (index >= 0) {
+        ui->mac_alias_dropbox->setCurrentIndex(index);
     }
 }
+
 
 /* 
  * Алгоритм генерации валидного случайного MAC-адреса.
@@ -910,38 +986,46 @@ void MacChangerWidget::handleRandomMac() {
 
 /* Слот для кнопки Save. Запрашивает имя и сохраняет профиль в ini файл */
 void MacChangerWidget::handleSaveProfile() {
-    QString currentMacToSave = ui->mac_address_entry->text().trimmed().toUpper();
-    
-    if (!macRegex.match(currentMacToSave).hasMatch()) {
+    const QString currentMacToSave =
+        ui->mac_address_entry->text().trimmed().toUpper();
+
+    if (!AliasRepository::isValidMac(currentMacToSave)) {
         QMessageBox::warning(this, "Error", "Cannot save an invalid MAC address.");
         return;
     }
 
-    bool ok;
-    QString profileName = QInputDialog::getText(this, "Save Profile",
-                                                "Enter a name for this MAC profile:",
-                                                QLineEdit::Normal, "", &ok);
-    
-    if (!ok || profileName.trimmed().isEmpty()) return;
-    
-    QString cleanName = profileName.trimmed();
-    
-    QString diskKey = cleanName.replace(" ", "_");
+    bool ok = false;
+    const QString profileName = QInputDialog::getText(
+        this,
+        "Save Profile",
+        "Enter a name for this MAC profile:",
+        QLineEdit::Normal,
+        QString(),
+        &ok);
+    if (!ok || profileName.trimmed().isEmpty()) {
+        return;
+    }
 
-    settings->beginGroup(sectionName);
-    settings->setValue(diskKey, currentMacToSave);
-    settings->endGroup();
-    settings->sync();
+    const QString diskKey = AliasRepository::normalizeName(profileName);
+    QString error;
+    if (!m_aliasRepository ||
+        !m_aliasRepository->upsert({}, diskKey, currentMacToSave, &error)) {
+        QMessageBox::warning(this, "Could not save alias", error);
+        return;
+    }
 
     loadConfig();
-    
-    int newIndex = ui->mac_alias_dropbox->findText(diskKey);
-    if (newIndex != -1) {
+    const int newIndex = ui->mac_alias_dropbox->findText(diskKey, Qt::MatchFixedString);
+    if (newIndex >= 0) {
         ui->mac_alias_dropbox->setCurrentIndex(newIndex);
     }
-    
-    QMessageBox::information(this, "Success", QString("Profile '%1' saved successfully!").arg(profileName));
+
+    QMessageBox::information(
+        this,
+        "Success",
+        QString("Profile '%1' saved successfully!").arg(diskKey));
 }
+
 
 /* 
  * Запрашивает подтверждение операции у пользователя. Формирует последовательный bash-скрипт 
@@ -1164,120 +1248,124 @@ void MacChangerWidget::onScanFinished(const QVector<DiscoveredDevice> &devices) 
     ui->scan_progress->setVisible(false);
     ui->scan_start_btn->setEnabled(true);
     ui->scan_status_lbl->setText(QString("Found %1 devices.").arg(devices.size()));
-
     ui->scan_table->setRowCount(devices.size());
 
-    settings->beginGroup(sectionName);
-
     QMap<QString, QString> macToNameMap;
-    for (const QString &key : settings->allKeys()) {
-        if (!key.startsWith("HELP_")) {
-            QString configMac = settings->value(key).toString().trimmed().toUpper();
-            macToNameMap[configMac] = key;
+    if (m_aliasRepository) {
+        for (const AliasEntry &entry : m_aliasRepository->entries()) {
+            macToNameMap[entry.mac.toUpper()] = entry.name;
         }
     }
-    settings->endGroup();
 
     for (int i = 0; i < devices.size(); ++i) {
-        const auto &dev = devices[i];
+        const DiscoveredDevice &device = devices.at(i);
 
-        QTableWidgetItem *ipItem = new QTableWidgetItem(dev.ip);
+        auto *ipItem = new QTableWidgetItem(device.ip);
         ipItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         ui->scan_table->setItem(i, 0, ipItem);
 
-        QTableWidgetItem *macItem = new QTableWidgetItem(dev.mac);
+        auto *macItem = new QTableWidgetItem(device.mac);
         macItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         ui->scan_table->setItem(i, 1, macItem);
 
-        QTableWidgetItem *nameItem = new QTableWidgetItem(""); 
-        
-        if (macToNameMap.contains(dev.mac)) {
-            nameItem->setText(macToNameMap[dev.mac]);
-            nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-            nameItem->setForeground(QBrush(QColor("#888888")));
-        } else {
-            nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+        const QString existingAlias = macToNameMap.value(device.mac.toUpper());
+        auto *nameItem = new QTableWidgetItem(existingAlias);
+        nameItem->setFlags(Qt::ItemIsEnabled |
+                           Qt::ItemIsSelectable |
+                           Qt::ItemIsEditable);
+        nameItem->setData(Qt::UserRole, existingAlias);
+        if (!existingAlias.isEmpty()) {
+            nameItem->setForeground(QBrush(QColor("#00C3FF")));
         }
         ui->scan_table->setItem(i, 2, nameItem);
     }
-    
+
     ui->scan_table->resizeColumnsToContents();
 }
+
+
 void MacChangerWidget::saveSelectedAlias() {
-    int currentRow = ui->scan_table->currentRow();
-    if (currentRow == -1) {
-        QMessageBox::warning(this, "Selection Error", "Please select a row in the table first.");
+    const int currentRow = ui->scan_table->currentRow();
+    if (currentRow < 0) {
+        QMessageBox::warning(this, "Selection Error",
+                             "Please select a row in the table first.");
         return;
     }
 
     QTableWidgetItem *macItem = ui->scan_table->item(currentRow, 1);
     QTableWidgetItem *nameItem = ui->scan_table->item(currentRow, 2);
-
-    if (!macItem || !nameItem) return;
-
-    if (!(nameItem->flags() & Qt::ItemIsEditable)) {
-        QMessageBox::information(this, "Info", "This device is already saved in your configuration.");
+    if (!macItem || !nameItem) {
         return;
     }
 
-    QString enteredName = nameItem->text().trimmed();
-    if (enteredName.isEmpty()) {
-        QMessageBox::warning(this, "Input Error", "Please enter a name for the device directly in the 'Name' cell.");
+    const QString newName = nameItem->text().trimmed();
+    const QString oldName = nameItem->data(Qt::UserRole).toString();
+    const QString macAddress = macItem->text().trimmed().toUpper();
+
+    QString error;
+    if (!m_aliasRepository ||
+        !m_aliasRepository->upsert(oldName, newName, macAddress, &error)) {
+        QMessageBox::warning(this, "Could not save alias", error);
         return;
     }
 
-    QString macAddress = macItem->text().toUpper();
-    QString diskKey = enteredName.replace(" ", "_");
-
-    settings->beginGroup(sectionName);
-    settings->setValue(diskKey, macAddress);
-    settings->endGroup();
-    settings->sync();
+    const QString normalizedName = AliasRepository::normalizeName(newName);
+    nameItem->setText(normalizedName);
+    nameItem->setData(Qt::UserRole, normalizedName);
+    nameItem->setForeground(QBrush(QColor("#00C3FF")));
 
     loadConfig();
-
-    nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
-    nameItem->setForeground(QBrush(QColor("#888888")));
-
-    QMessageBox::information(this, "Success", QString("Profile '%1' saved successfully!").arg(enteredName));
+    QMessageBox::information(
+        this,
+        "Alias saved",
+        oldName.isEmpty()
+            ? QString("Alias '%1' has been added.").arg(normalizedName)
+            : QString("Alias '%1' has been updated.").arg(normalizedName));
 }
+
+
 void MacChangerWidget::changeMacFromScanner() {
-    int currentRow = ui->scan_table->currentRow();
-    if (currentRow == -1) {
-        QMessageBox::warning(this, "Selection Error", "Please select a device from the table first.");
+    const int currentRow = ui->scan_table->currentRow();
+    if (currentRow < 0) {
+        QMessageBox::warning(this, "Selection Error",
+                             "Please select a device from the table first.");
         return;
     }
 
     QTableWidgetItem *macItem = ui->scan_table->item(currentRow, 1);
     QTableWidgetItem *nameItem = ui->scan_table->item(currentRow, 2);
+    if (!macItem || !nameItem) {
+        return;
+    }
 
-    if (!macItem || !nameItem) return;
-
-    QString macAddress = macItem->text().toUpper();
-    QString deviceName = nameItem->text().trimmed();
-
+    const QString macAddress = macItem->text().toUpper();
+    const QString deviceName = nameItem->text().trimmed();
     ui->main_tabs->setCurrentIndex(0);
 
-    if (!deviceName.isEmpty() && !(nameItem->flags() & Qt::ItemIsEditable)) {
-        int index = ui->mac_alias_dropbox->findText(deviceName);
-        if (index != -1) {
-            ui->mac_alias_dropbox->setCurrentIndex(index);
-        } else {
-            ui->mac_alias_dropbox->setCurrentText("[Enter Custom]");
-            ui->mac_address_entry->setText(macAddress);
-        }
+    const int aliasIndex =
+        ui->mac_alias_dropbox->findText(deviceName, Qt::MatchFixedString);
+    if (!deviceName.isEmpty() && aliasIndex >= 0) {
+        ui->mac_alias_dropbox->setCurrentIndex(aliasIndex);
     } else {
-        ui->mac_alias_dropbox->setCurrentText("[Enter Custom]");
+        const int customIndex =
+            ui->mac_alias_dropbox->findText("[Enter Custom]", Qt::MatchFixedString);
+        if (customIndex >= 0) {
+            ui->mac_alias_dropbox->setCurrentIndex(customIndex);
+        }
         ui->mac_address_entry->setText(macAddress);
     }
 
-    bool isValid = ui->mac_address_entry->hasAcceptableInput();
-    ui->mac_apply_btn->setEnabled(isValid || ui->mac_alias_dropbox->currentText() != "[Enter Custom]");
-    ui->mac_status_lbl->setText(QString("Status: Target configuration loaded from scanner tab (%1)").arg(macAddress));
+    const bool isValid = ui->mac_address_entry->hasAcceptableInput();
+    ui->mac_apply_btn->setEnabled(
+        isValid || ui->mac_alias_dropbox->currentText() != "[Enter Custom]");
+    ui->mac_status_lbl->setText(
+        QString("Status: Target configuration loaded from scanner tab (%1)")
+            .arg(macAddress));
     ui->mac_status_lbl->setProperty("state", "default");
     ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
     ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
 }
+
 
 
 /* Слот перехватывает сигнал падения сети из любого таба */

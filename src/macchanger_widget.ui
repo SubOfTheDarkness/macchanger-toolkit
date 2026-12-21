@@ -206,7 +206,18 @@ border-radius: 3px;
                </widget>
               </item>
               <item>
-               <widget class="QComboBox" name="mac_alias_dropbox"/>
+               <layout class="QHBoxLayout" name="mac_alias_select_layout">
+                <item>
+                 <widget class="QComboBox" name="mac_alias_dropbox"/>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="mac_alias_edit_btn">
+                  <property name="text">
+                   <string>Edit aliases</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
               <item>
                <widget class="QLabel" name="info_mac_alias_address_lbl">
