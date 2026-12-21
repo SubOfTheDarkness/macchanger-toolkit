@@ -12,8 +12,11 @@ InterfaceService::InterfaceService(QObject *parent)
 void InterfaceService::refreshInterfaces()
 {
     if (m_listTask) {
-        m_listTask->cancel();
+        CommandTask *previousTask = m_listTask;
         m_listTask = nullptr;
+        QObject::disconnect(previousTask, nullptr, this, nullptr);
+        previousTask->cancel();
+        previousTask->deleteLater();
     }
 
     auto *task = new CommandTask(
@@ -84,8 +87,11 @@ void InterfaceService::inspect(const QString &interfaceName)
 {
     const QString name = interfaceName.trimmed();
     if (m_inspectTask) {
-        m_inspectTask->cancel();
+        CommandTask *previousTask = m_inspectTask;
         m_inspectTask = nullptr;
+        QObject::disconnect(previousTask, nullptr, this, nullptr);
+        previousTask->cancel();
+        previousTask->deleteLater();
     }
 
     if (name.isEmpty() || name.contains('/') ||
