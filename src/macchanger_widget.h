@@ -1,9 +1,9 @@
 #pragma once
 
 #include <QWidget>
-#include <QLabel>
-#include <qobject.h>
+#include <QString>
 
+class QLabel;
 class QSystemTrayIcon;
 class NotificationService;
 class ConfigStore;
@@ -31,12 +31,9 @@ private slots:
     void handleCtrlShiftR();
     void handleCtrlShiftW();
     void handleCtrlEnter();
-
-
     void openConfigAction();
     void exportConfigAction();
     void importConfigAction();
-
 
 private:
     Ui::macchanger_widget *ui;
@@ -50,8 +47,6 @@ private:
     bool m_hasTraySupport; 
 
     NotificationService *m_notificationService = nullptr;
-
-
 
     void createNewPingTab();
     void closePingTab(int index);

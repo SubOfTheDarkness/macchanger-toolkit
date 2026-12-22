@@ -6,6 +6,8 @@
 #include "mac/mac_address_service.h"
 #include "network/interface_service.h"
 
+#include <cstdint>
+
 #include <QComboBox>
 #include <QCompleter>
 #include <QDialog>
@@ -15,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRandomGenerator>
+#include <QStringList>
 #include <QStyle>
 #include <QTextEdit>
 #include <QVBoxLayout>

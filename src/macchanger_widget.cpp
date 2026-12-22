@@ -1,12 +1,17 @@
 #include "macchanger_widget.h"
 #include "ui_macchanger_widget.h"
 #include "ping_tab.h"
+#include "terminal_help_dialog.h"
 #include "config/config_store.h"
 #include "mac_tab_controller.h"
 #include "config/config_backup_service.h"
 #include "config/config_import_dialog.h"
 #include "system/notification_service.h"
 #include <QMessageBox>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QAction>
+#include <QTabWidget>
 #include <QProcess>
 #include <QSystemTrayIcon>
 #include <QMenu>
@@ -18,11 +23,8 @@
 #include <QKeySequence>
 #include <QFileDialog>
 
-/* 
- * Конструктор главного окна. Инициализирует разметку UI, устанавливает маску ввода MAC,
- * включает крестики закрытия табов пинга, а также последовательно запускает 
- * создание сервисов и конфигурации, инициализацию трея, связей и хоткеев.
- * В конце определяет режим отображения (обычный или скрытый в трей).
+/*
+ * Builds the main window and coordinates the application-level controllers.
  */
 MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidget *parent) 
     : QWidget(parent)
@@ -118,11 +120,21 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
 }
 
 
-/* 
- * Деструктор главного окна. Освобождает оперативную память, 
- * занятую автоматически сгенерированным классом разметки UI.
+/*
+ * Controllers keep non-owning references to form widgets, so destroy them
+ * before the generated UI object.
  */
-MacChangerWidget::~MacChangerWidget() {
+MacChangerWidget::~MacChangerWidget()
+{
+    delete m_settingsController;
+    m_settingsController = nullptr;
+
+    delete m_scannerController;
+    m_scannerController = nullptr;
+
+    delete m_macTabController;
+    m_macTabController = nullptr;
+
     delete ui;
 }
 
@@ -140,11 +152,6 @@ void MacChangerWidget::closeEvent(QCloseEvent *event) {
     }
 }
 
-/* 
- * Инициализирует пути к конфигурационным файлам. Создает скрытую папку проекта 
- * в домашней директории пользователя (~/.config/macchanger/) и пустой файл настроек, 
- * если они отсутствуют. Затем выполняет слияние с дефолтными настройками из ресурсов.
- */
 /* 
  * Конструирует системный значок утилиты в трее (области уведомлений) ОС.
  * Задает иконку, всплывающую подсказку, собирает контекстное меню (Deploy, Restart, Exit) 
@@ -177,12 +184,11 @@ void MacChangerWidget::initTray() {
     });
 }
 
-/* 
- * Регистрирует сигналы и слоты для всех интерактивных элементов формы (дропбоксы, кнопки).
- * Устанавливает регулярное выражение на поле ввода MAC-адреса и настраивает 
- * динамическое изменение цвета его фона, если адрес введен некорректно или не полностью.
+/*
+ * Wires application-level actions that are not owned by a tab controller.
  */
-void MacChangerWidget::initConnections() {
+void MacChangerWidget::initConnections()
+{
     
     connect(ui->cfg_reload_btn, &QPushButton::clicked, this, &MacChangerWidget::reloadConfigAction);
     connect(ui->cfg_open_btn, &QPushButton::clicked, this, &MacChangerWidget::openConfigAction);
@@ -202,16 +208,10 @@ void MacChangerWidget::initConnections() {
 
 
 
-
-
-
-
-
 }
 
-/* 
- * Считывает все сохраненные профили и алиасы MAC-адресов из INI-файла настроек 
- * и заполняет ими выпадающий список на форме, предварительно добавив пункт кастомного ввода.
+/*
+ * Registers application-wide keyboard shortcuts.
  */
 void MacChangerWidget::initShortcuts() {
     // Ctrl+Q - Полное закрытие программы
@@ -443,10 +443,8 @@ void MacChangerWidget::createNewPingTab() {
     });
 }
 
-/* 
- * Закрывает вкладку сетевого мониторинга по её индексу. Включает защиту 
- * (не позволяет удалить единственный оставшийся таб). После удаления запускает цикл 
- * перенумерации оставшихся вкладок, полностью исключая дыры в порядке номеров.
+/*
+ * Closes a ping tab while preserving at least one tab and renumbering the rest.
  */
 void MacChangerWidget::closePingTab(int index) {
     QWidget *tabPage = ui->subtabs_ping->widget(index);
