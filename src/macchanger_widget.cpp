@@ -3,25 +3,20 @@
 #include "ping_tab.h"
 #include "terminal_help_dialog.h"
 #include "config/config_store.h"
+#include "config_backup_controller.h"
 #include "mac_tab_controller.h"
-#include "config/config_backup_service.h"
-#include "config/config_import_dialog.h"
 #include "system/notification_service.h"
 #include <QMessageBox>
-#include <QDesktopServices>
-#include <QUrl>
 #include <QAction>
 #include <QTabWidget>
 #include <QProcess>
 #include <QSystemTrayIcon>
 #include <QMenu>
 #include <QCloseEvent>
-#include <QDir>
 #include <QCoreApplication>
 #include <QPushButton>
 #include <QShortcut>
 #include <QKeySequence>
-#include <QFileDialog>
 
 /*
  * Builds the main window and coordinates the application-level controllers.
@@ -34,6 +29,16 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
 {
     ui->setupUi(this);
     m_configStore = new ConfigStore(this);
+
+    m_configBackupController = new ConfigBackupController(
+        this,
+        m_configStore,
+        ui->cfg_reload_btn,
+        ui->cfg_open_btn,
+        ui->cfg_export_btn,
+        ui->cfg_import_btn);
+    connect(m_configBackupController, &ConfigBackupController::configurationReloaded,
+            this, [this]() { m_macTabController->reloadAliases(); });
 
     MacTabWidgets macWidgets;
     macWidgets.interfaceSelector = ui->mac_iface_dropbox;
@@ -190,10 +195,6 @@ void MacChangerWidget::initTray() {
 void MacChangerWidget::initConnections()
 {
     
-    connect(ui->cfg_reload_btn, &QPushButton::clicked, this, &MacChangerWidget::reloadConfigAction);
-    connect(ui->cfg_open_btn, &QPushButton::clicked, this, &MacChangerWidget::openConfigAction);
-    connect(ui->cfg_export_btn, &QPushButton::clicked, this, &MacChangerWidget::exportConfigAction);
-    connect(ui->cfg_import_btn, &QPushButton::clicked, this, &MacChangerWidget::importConfigAction);
 
     
     connect(ui->mac_help_btn, &QPushButton::clicked, this, [this]() {
@@ -311,112 +312,6 @@ void MacChangerWidget::handleCtrlEnter() {
 
 /*
  * Reloads the user configuration and refreshes the alias selector.
- */
-void MacChangerWidget::reloadConfigAction() {
-    QString error;
-    if (!m_configStore->reload(&error)) {
-        QMessageBox::critical(
-            this,
-            "Configuration Reload Error",
-            error);
-        return;
-    }
-
-    m_macTabController->reloadAliases();
-    QMessageBox::information(
-        this,
-        "Success",
-        "The configuration file has been successfully re-read from the disk.");
-}
-
-void MacChangerWidget::openConfigAction() {
-    const QString configPath = m_configStore->configFilePath();
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(configPath))) {
-        QMessageBox::warning(
-            this,
-            "Could not open configuration",
-            QString("The configuration file could not be opened:\n%1")
-                .arg(configPath.toHtmlEscaped()));
-    }
-}
-
-void MacChangerWidget::exportConfigAction() {
-    const QString savePath = QFileDialog::getSaveFileName(
-        this,
-        "Export Configuration Backup",
-        QDir::homePath() + "/macchanger_backup.ini",
-        "Configuration Files (*.ini)");
-    if (savePath.isEmpty()) {
-        return;
-    }
-
-    QString error;
-    if (!ConfigBackupService::exportTo(
-            m_configStore->configFilePath(), savePath, &error)) {
-        QMessageBox::critical(
-            this,
-            "Export Error",
-            error);
-        return;
-    }
-
-    QMessageBox::information(
-        this,
-        "Export Success",
-        "Your configuration backup has been saved successfully.");
-}
-
-void MacChangerWidget::importConfigAction() {
-    const QString importPath = QFileDialog::getOpenFileName(
-        this,
-        "Import Configuration Backup",
-        QDir::homePath(),
-        "Configuration Files (*.ini)");
-    if (importPath.isEmpty()) {
-        return;
-    }
-
-    QVector<ConfigBackupChange> changes;
-    QString error;
-    if (!ConfigBackupService::compare(
-            m_configStore->configFilePath(), importPath, &changes, &error)) {
-        QMessageBox::critical(this, "Import Error", error);
-        return;
-    }
-
-    if (changes.isEmpty()) {
-        QMessageBox::information(
-            this,
-            "Import Info",
-            "The backup file configuration is completely identical to your current settings.");
-        return;
-    }
-
-    ConfigImportDialog dialog(changes, this);
-    const ConfigImportDialog::Strategy strategy =
-        dialog.exec() == QDialog::Accepted
-            ? dialog.selectedStrategy()
-            : ConfigImportDialog::Strategy::Cancel;
-    if (strategy == ConfigImportDialog::Strategy::Cancel) {
-        return;
-    }
-
-    const bool success = strategy == ConfigImportDialog::Strategy::Merge
-        ? ConfigBackupService::mergeInto(
-              m_configStore->settings(), importPath, &error)
-        : ConfigBackupService::replaceWith(
-              m_configStore->configFilePath(), importPath, &error);
-
-    if (!success) {
-        QMessageBox::critical(this, "Import Error", error);
-        return;
-    }
-
-    reloadConfigAction();
-}
-
-/*
- * Creates a new independent ping tab and wires its status notifications.
  */
 void MacChangerWidget::createNewPingTab() {
     PingTab *newPingTab = new PingTab(m_configStore->logsDirectory(), this); 

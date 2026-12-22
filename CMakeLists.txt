@@ -32,6 +32,8 @@ add_executable(macchanger-toolkit
     src/config/config_backup_service.cpp
     src/config/config_import_dialog.h
     src/config/config_import_dialog.cpp
+    src/config_backup_controller.h
+    src/config_backup_controller.cpp
     src/mac/mac_address_service.h
     src/mac/mac_address_service.cpp
     src/main.cpp

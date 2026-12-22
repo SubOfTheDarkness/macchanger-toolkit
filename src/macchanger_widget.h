@@ -10,6 +10,7 @@ class ConfigStore;
 class ScannerController;
 class MacTabController;
 class SettingsController;
+class ConfigBackupController;
 
 namespace Ui {
     class macchanger_widget;
@@ -31,9 +32,6 @@ private slots:
     void handleCtrlShiftR();
     void handleCtrlShiftW();
     void handleCtrlEnter();
-    void openConfigAction();
-    void exportConfigAction();
-    void importConfigAction();
 
 private:
     Ui::macchanger_widget *ui;
@@ -43,6 +41,7 @@ private:
     ScannerController *m_scannerController = nullptr;
     MacTabController *m_macTabController = nullptr;
     SettingsController *m_settingsController = nullptr;
+    ConfigBackupController *m_configBackupController = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
