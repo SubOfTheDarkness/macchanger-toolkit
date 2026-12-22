@@ -28,6 +28,10 @@ add_executable(macchanger-toolkit
     src/network/interface_service.cpp
     src/config/config_store.h
     src/config/config_store.cpp
+    src/config/config_backup_service.h
+    src/config/config_backup_service.cpp
+    src/config/config_import_dialog.h
+    src/config/config_import_dialog.cpp
     src/mac/mac_address_service.h
     src/mac/mac_address_service.cpp
     src/main.cpp
