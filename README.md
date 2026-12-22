@@ -44,15 +44,22 @@ The scanner limits a sweep to 4094 host addresses. Larger networks are rejected 
 - iproute2
 - iputils (ping)
 - PolicyKit (pkexec)
+- Docker (only for release package generation)
 
 ## Build
 
 The project version is maintained in the root `VERSION` file and is shared by CMake and package builds.
 
 ~~~sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build --parallel
 ./build/macchanger-toolkit
+~~~
+
+### Install locally
+
+~~~sh
+sudo cmake --install build
 ~~~
 
 ### Arch Linux package
@@ -63,19 +70,15 @@ The repository includes a PKGBUILD:
 makepkg -si
 ~~~
 
-### Debian package
+### Release packages
+
+The release pipeline uses a pinned Debian 12 Docker image and creates DEB, RPM, Arch and AppImage artifacts:
 
 ~~~sh
-./dev-tools/build_deb.sh
+bash dev-tools/build-release.sh
 ~~~
 
-### AppImage
-
-~~~sh
-./dev-tools/build_docker_appimage.sh
-~~~
-
-The packaging scripts use Docker to provide their build environments.
+Artifacts are written to `dist/release-v<VERSION>/`. The AppImage bundles the Qt runtime; Linux networking tools (`ip`, `ping` and `pkexec`) remain host dependencies.
 
 ## Configuration and logs
 

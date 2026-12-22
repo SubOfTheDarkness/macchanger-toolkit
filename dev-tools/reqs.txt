@@ -1,9 +1,13 @@
-• docker        — Базовый движок контейнеризации.
-• docker-buildx — CLI-плагин для поддержки BuildKit и сборки образов из stdin.
-• xorg-xhost    — Утилита для проброса графических окон из контейнера на экран (xhost +local:docker).
+Docker is required only for release package generation.
 
-Команда установки на Arch:
-$ sudo pacman -S docker docker-buildx xorg-xhost
+On Arch Linux:
+$ sudo pacman -S --needed docker
 $ sudo systemctl enable --now docker
 
-И нужно быть в группе docker
+Make sure your user can access the Docker daemon (for example, through the
+docker group), then run from the repository root:
+$ bash dev-tools/build-release.sh
+
+The script builds a pinned Debian 12 image and creates DEB, RPM, Arch and
+AppImage artifacts under dist/release-v<VERSION>/. Docker Buildx and an X
+server are not required.

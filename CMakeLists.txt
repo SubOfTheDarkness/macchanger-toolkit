@@ -85,23 +85,36 @@ target_compile_definitions(macchanger-toolkit PRIVATE
     MACCHANGER_TOOLKIT_VERSION=\"${PROJECT_VERSION}\"
 )
 
-install(TARGETS macchanger-toolkit DESTINATION bin)
+include(GNUInstallDirs)
 
-install(FILES config/macchanger.desktop DESTINATION share/applications)
+install(TARGETS macchanger-toolkit
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
-install(FILES resources/icon.png DESTINATION share/pixmaps RENAME macchanger-toolkit.png)
+install(FILES macchanger.desktop
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+
+install(FILES resources/icon.png
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/pixmaps"
+    RENAME macchanger-toolkit.png)
+
+install(FILES LICENSE
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/macchanger-toolkit")
 
 set(CPACK_PACKAGE_NAME "macchanger-toolkit")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_RELEASE "1")
 set(CPACK_PACKAGE_CONTACT "SubOfTheDarkness <204970490+SubOfTheDarkness@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Linux MAC address manager and local network diagnostics toolkit")
-set(CPACK_PACKAGE_VENDOR "Sub")
+set(CPACK_PACKAGE_VENDOR "SubOfTheDarkness")
 
 set(CPACK_GENERATOR "DEB")
-
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_NAME "macchanger-toolkit")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
-
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libqt6widgets6 (>= 6.0), libqt6network6 (>= 6.0), iproute2, iputils-ping, policykit-1")
+set(CPACK_DEBIAN_PACKAGE_SECTION "net")
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${CPACK_PACKAGE_CONTACT}")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS
+    "libc6, libqt6widgets6 (>= 6.0), libqt6gui6 (>= 6.0), libqt6network6 (>= 6.0), iproute2, iputils-ping, policykit-1")
+set(CPACK_STRIP_FILES TRUE)
 
 include(CPack)

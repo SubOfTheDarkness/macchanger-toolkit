@@ -1,0 +1,49 @@
+FROM debian:12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV APPIMAGE_EXTRACT_AND_RUN=1
+
+ARG NFPM_VERSION=2.48.0
+ARG LINUXDEPLOY_VERSION=1-alpha-20251107-1
+ARG LINUXDEPLOY_QT_PLUGIN_VERSION=1-alpha-20250213-1
+ARG LINUXDEPLOY_APPIMAGE_PLUGIN_VERSION=1-alpha-20250213-1
+
+RUN apt-get update && apt-get install --no-install-recommends -y \
+    ca-certificates curl wget file desktop-file-utils patchelf \
+    build-essential cmake pkg-config \
+    qt6-base-dev qt6-wayland \
+    libx11-dev libxext-dev libxpm-dev libxrender-dev \
+    libwayland-dev libwayland-bin \
+    libgl1 libegl1 libxkbcommon0 libxkbcommon-x11-0 \
+    libxcb-cursor0 libxcb-xinerama0 libfuse2 \
+    squashfs-tools zstd rpm \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    mkdir -p /opt/release-tools; \
+    cd /opt/release-tools; \
+    NFPM_ARCHIVE="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"; \
+    curl -fsSLo "$NFPM_ARCHIVE" \
+      "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/$NFPM_ARCHIVE"; \
+    curl -fsSLo nfpm-checksums.txt \
+      "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/checksums.txt"; \
+    echo "d78f05f5a94dc4231629bc5731baae2ab8062c89b70e70498d95b106f046fd7b  nfpm-checksums.txt" | sha256sum -c -; \
+    NFPM_CHECKSUM="$(awk -v archive="$NFPM_ARCHIVE" '$2 == archive { print; found = 1 } END { if (!found) exit 1 }' nfpm-checksums.txt)"; \
+    printf '%s\n' "$NFPM_CHECKSUM" | sha256sum -c -; \
+    tar -xzf "$NFPM_ARCHIVE" nfpm; \
+    install -m 0755 nfpm /usr/local/bin/nfpm; \
+    rm "$NFPM_ARCHIVE" nfpm-checksums.txt nfpm; \
+    curl -fsSLo linuxdeploy-x86_64.AppImage \
+      "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-x86_64.AppImage"; \
+    echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy-x86_64.AppImage" | sha256sum -c -; \
+    curl -fsSLo linuxdeploy-plugin-qt-x86_64.AppImage \
+      "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/${LINUXDEPLOY_QT_PLUGIN_VERSION}/linuxdeploy-plugin-qt-x86_64.AppImage"; \
+    curl -fsSLo linuxdeploy-plugin-appimage-x86_64.AppImage \
+      "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/${LINUXDEPLOY_APPIMAGE_PLUGIN_VERSION}/linuxdeploy-plugin-appimage-x86_64.AppImage"; \
+    echo "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  linuxdeploy-plugin-appimage-x86_64.AppImage" | sha256sum -c -; \
+    chmod 0755 linuxdeploy-x86_64.AppImage \
+      linuxdeploy-plugin-qt-x86_64.AppImage \
+      linuxdeploy-plugin-appimage-x86_64.AppImage
+
+ENV PATH="/opt/release-tools:${PATH}"
+WORKDIR /workspace
