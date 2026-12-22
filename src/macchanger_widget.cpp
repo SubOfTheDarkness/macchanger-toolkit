@@ -622,12 +622,6 @@ void MacChangerWidget::importConfigAction() {
         "Import Configuration Backup",
         QDir::homePath(),
         "Configuration Files (*.ini)");
-    if (importPath.isvoid MacChangerWidget::importConfigAction() {
-    const QString importPath = QFileDialog::getOpenFileName(
-        this,
-        "Import Configuration Backup",
-        QDir::homePath(),
-        "Configuration Files (*.ini)");
     if (importPath.isEmpty()) {
         return;
     }
@@ -657,14 +651,11 @@ void MacChangerWidget::importConfigAction() {
         return;
     }
 
-    bool success = false;
-    if (strategy == ConfigImportDialog::Strategy::Merge) {
-        success = ConfigBackupService::mergeInto(
-            m_configStore->settings(), importPath, &error);
-    } else {
-        success = ConfigBackupService::replaceWith(
-            m_configStore->configFilePath(), importPath, &error);
-    }
+    const bool success = strategy == ConfigImportDialog::Strategy::Merge
+        ? ConfigBackupService::mergeInto(
+              m_configStore->settings(), importPath, &error)
+        : ConfigBackupService::replaceWith(
+              m_configStore->configFilePath(), importPath, &error);
 
     if (!success) {
         QMessageBox::critical(this, "Import Error", error);
@@ -673,7 +664,11 @@ void MacChangerWidget::importConfigAction() {
 
     reloadConfigAction();
 }
-цию об интерфейсе.
+
+/*
+ * Считывает имя выбранной сетевой карты и запускает процесс 'ip addr show'.
+ * Программно создает модальное диалоговое окно со стилизованным текстовым полем
+ * и выводит подробную системную информацию об интерфейсе.
  */
 void MacChangerWidget::showInterfaceInfo() {
     const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
