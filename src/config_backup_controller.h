@@ -10,6 +10,8 @@ class ConfigBackupController final : public QObject {
     Q_OBJECT
 
 public:
+    void reloadConfiguration();
+
     ConfigBackupController(QWidget *dialogParent,
                            ConfigStore *configStore,
                            QPushButton *reloadButton,
@@ -21,7 +23,6 @@ signals:
     void configurationReloaded();
 
 private:
-    void reloadConfiguration();
     void openConfiguration();
     void exportConfiguration();
     void importConfiguration();

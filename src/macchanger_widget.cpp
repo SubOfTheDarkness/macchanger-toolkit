@@ -1,20 +1,16 @@
 #include "macchanger_widget.h"
 #include "ui_macchanger_widget.h"
-#include "ping_tab.h"
 #include "terminal_help_dialog.h"
 #include "config/config_store.h"
 #include "config_backup_controller.h"
+#include "ping_tabs_controller.h"
 #include "mac_tab_controller.h"
-#include "system/notification_service.h"
 #include <QMessageBox>
-#include <QAction>
-#include <QTabWidget>
 #include <QProcess>
 #include <QSystemTrayIcon>
 #include <QMenu>
 #include <QCloseEvent>
 #include <QCoreApplication>
-#include <QPushButton>
 #include <QShortcut>
 #include <QKeySequence>
 
@@ -90,18 +86,18 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     if (m_hasTraySupport) {
         initTray();
     }
-    m_notificationService = new NotificationService(trayIcon, m_hasTraySupport, this);
+    m_pingTabsController = new PingTabsController(
+        this,
+        ui->subtabs_ping,
+        m_configStore->logsDirectory(),
+        trayIcon,
+        m_hasTraySupport);
 
     setWindowIcon(QIcon(":/icon.png")); 
     
     initConnections();
     initShortcuts(); 
     
-    ui->subtabs_ping->setTabsClosable(true);
-    connect(ui->subtabs_ping, &QTabWidget::tabCloseRequested, this, &MacChangerWidget::closePingTab);
-
-    createNewPingTab();
-
     statusBarLabel = new QLabel(this);
     statusBarLabel->setText(QString(" Version: %1").arg(QCoreApplication::applicationVersion()));
     
@@ -134,11 +130,17 @@ MacChangerWidget::~MacChangerWidget()
     delete m_settingsController;
     m_settingsController = nullptr;
 
+    delete m_configBackupController;
+    m_configBackupController = nullptr;
+
     delete m_scannerController;
     m_scannerController = nullptr;
 
     delete m_macTabController;
     m_macTabController = nullptr;
+
+    delete m_pingTabsController;
+    m_pingTabsController = nullptr;
 
     delete ui;
 }
@@ -205,7 +207,8 @@ void MacChangerWidget::initConnections()
     });
 
 
-    connect(ui->ping_add_tab_btn, &QPushButton::clicked, this, &MacChangerWidget::createNewPingTab);
+    connect(ui->ping_add_tab_btn, &QPushButton::clicked,
+            m_pingTabsController, &PingTabsController::createNewTab);
 
 
 
@@ -250,7 +253,7 @@ void MacChangerWidget::initShortcuts() {
  */
 void MacChangerWidget::handleCtrlT() {
     if (ui->main_tabs->currentIndex() == 1) {
-        createNewPingTab();
+        m_pingTabsController->createNewTab();
     }
 }
 
@@ -260,7 +263,7 @@ void MacChangerWidget::handleCtrlT() {
  */
 void MacChangerWidget::handleCtrlR() {
     if (ui->main_tabs->currentIndex() == 0) {
-        reloadConfigAction();
+        m_configBackupController->reloadConfiguration();
     }
 }
 
@@ -279,11 +282,7 @@ void MacChangerWidget::handleCtrlShiftR() {
  */
 void MacChangerWidget::handleCtrlShiftW() {
     if (ui->main_tabs->currentIndex() == 1) {
-        int currentSubTabIndex = ui->subtabs_ping->currentIndex();
-        
-        if (currentSubTabIndex != -1) {
-            closePingTab(currentSubTabIndex);
-        }
+        m_pingTabsController->closeCurrentTab();
     }
 }
 
@@ -292,73 +291,19 @@ void MacChangerWidget::handleCtrlShiftW() {
  * На вкладке пинга находит активный монитор и программно нажимает на его кнопку Start/Stop.
  */
 void MacChangerWidget::handleCtrlEnter() {
-    int currentTab = ui->main_tabs->currentIndex();
-    
+    const int currentTab = ui->main_tabs->currentIndex();
+
     if (currentTab == 0) {
         if (ui->mac_apply_btn->isEnabled()) {
             m_macTabController->applyMacChange();
         }
-    } 
-    else if (currentTab == 1) {
-        PingTab *activePingTab = qobject_cast<PingTab*>(ui->subtabs_ping->currentWidget());
-        if (activePingTab) {
-            QPushButton *toggleBtn = activePingTab->findChild<QPushButton*>("ping_toggle_btn");
-            if (toggleBtn) {
-                toggleBtn->click();
-            }
-        }
+    } else if (currentTab == 1) {
+        m_pingTabsController->toggleCurrentPing();
     }
 }
-
 /*
  * Reloads the user configuration and refreshes the alias selector.
  */
-void MacChangerWidget::createNewPingTab() {
-    PingTab *newPingTab = new PingTab(m_configStore->logsDirectory(), this); 
-    
-    int currentTabCount = ui->subtabs_ping->count();
-    QString tabTitle = QString("№%1").arg(currentTabCount + 1);
-
-    int newIndex = ui->subtabs_ping->addTab(newPingTab, tabTitle);
-    ui->subtabs_ping->setCurrentIndex(newIndex);
-
-    connect(newPingTab, &PingTab::networkLossDetected,
-            m_notificationService, &NotificationService::collectNetworkLossAlert);
-
-    connect(newPingTab, &PingTab::statusChanged, this, [this, newPingTab](bool isRunning) {
-        int idx = ui->subtabs_ping->indexOf(newPingTab);
-        if (idx != -1) {
-            QString newTitle = QString("№%1").arg(idx + 1);
-            if (isRunning) {
-                ui->subtabs_ping->setTabText(idx, newTitle + " [Active]");
-            } else {
-                ui->subtabs_ping->setTabText(idx, newTitle);
-            }
-        }
-    });
-}
-
-/*
- * Closes a ping tab while preserving at least one tab and renumbering the rest.
- */
-void MacChangerWidget::closePingTab(int index) {
-    QWidget *tabPage = ui->subtabs_ping->widget(index);
-    if (tabPage) {
-        if (ui->subtabs_ping->count() <= 1) {
-            return; 
-        }
-
-        ui->subtabs_ping->removeTab(index);
-        tabPage->deleteLater(); 
-
-        for (int i = 0; i < ui->subtabs_ping->count(); ++i) {
-            QString currentText = ui->subtabs_ping->tabText(i);
-            QString statusSuffix = currentText.contains("[Active]") ? " [Active]" : "";
-            ui->subtabs_ping->setTabText(i, QString("№%1%2").arg(i + 1).arg(statusSuffix));
-        }
-    }
-}
-
 void MacChangerWidget::applyScannerSelection(
     const QString &macAddress,
     const QString &deviceName)

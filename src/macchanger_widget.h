@@ -5,11 +5,11 @@
 
 class QLabel;
 class QSystemTrayIcon;
-class NotificationService;
 class ConfigStore;
 class ScannerController;
 class MacTabController;
 class SettingsController;
+class PingTabsController;
 class ConfigBackupController;
 
 namespace Ui {
@@ -42,13 +42,11 @@ private:
     MacTabController *m_macTabController = nullptr;
     SettingsController *m_settingsController = nullptr;
     ConfigBackupController *m_configBackupController = nullptr;
+    PingTabsController *m_pingTabsController = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
-    NotificationService *m_notificationService = nullptr;
 
-    void createNewPingTab();
-    void closePingTab(int index);
     void initTray();
     void initConnections();
     void initShortcuts();
