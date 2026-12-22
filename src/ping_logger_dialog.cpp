@@ -3,8 +3,11 @@
 #include "ping_tab.h"
 #include "ping/ping_log_model.h"
 
+#include <QAbstractItemModel>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QListView>
+#include <QPushButton>
 #include <QUrl>
 
 PingLoggerDialog::PingLoggerDialog(PingTab *associatedTab, QWidget *parent)

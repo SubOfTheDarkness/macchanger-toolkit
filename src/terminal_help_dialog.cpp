@@ -7,9 +7,11 @@
 #include <QFile>
 #include <QTextStream>
 #include <QCoreApplication>
+#include <QMap>
 #include <QSysInfo>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QTextCursor>
 
 TerminalHelpDialog::TerminalHelpDialog(QWidget *parent, const QString &title, int initialSection)
     : QDialog(parent)

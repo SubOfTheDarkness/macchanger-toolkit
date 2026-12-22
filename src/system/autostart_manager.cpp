@@ -21,12 +21,12 @@ QString AutostartManager::desktopFilePath()
 
 QString AutostartManager::currentExecLine()
 {
-    QString escapedPath = QCoreApplication::applicationFilePath();
-    escapedPath.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
-    escapedPath.replace(QStringLiteral("\""), QStringLiteral("\\\""));
-    escapedPath.replace(QLatin1Char('%'), QStringLiteral("%%"));
+    const QString binaryPath = QCoreApplication::applicationFilePath();
+    const QString escapedPath = binaryPath.contains(QLatin1Char(' '))
+        ? QStringLiteral("\"%1\"").arg(binaryPath)
+        : binaryPath;
 
-    return QStringLiteral("Exec=\"%1\" --tray").arg(escapedPath);
+    return QStringLiteral("Exec=%1 --tray").arg(escapedPath);
 }
 
 QString AutostartManager::readExecLine(const QString &filePath)
