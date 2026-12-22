@@ -101,13 +101,18 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
         ui->mac_iface_dropbox->clear();
         ui->mac_iface_dropbox->addItems(interfaces);
 
-        int index = m_pendingInterfaceSelection.isEmpty()
-            ? -1
-            : ui->mac_iface_dropbox->findText(m_pendingInterfaceSelection);
+        int index = -1;
+        if (!m_pendingInterfaceSelection.isEmpty()) {
+            const QString resolvedPending =
+                m_interfaceService->resolveInterfaceName(m_pendingInterfaceSelection);
+            index = ui->mac_iface_dropbox->findText(resolvedPending);
+        }
         if (index < 0) {
-            const QString defaultNet =
+            const QString configuredDefault =
                 m_configStore->settings()->value("DEFAULTS/interface", "wlan0").toString();
-            index = ui->mac_iface_dropbox->findText(defaultNet);
+            const QString resolvedDefault =
+                m_interfaceService->resolveInterfaceName(configuredDefault);
+            index = ui->mac_iface_dropbox->findText(resolvedDefault);
         }
         if (index >= 0) {
             ui->mac_iface_dropbox->setCurrentIndex(index);
@@ -932,44 +937,123 @@ void MacChangerWidget::updateCurrentMac(const QString &interface) {
 }
 
 
-/* 
- * Считывает заводской (родной) MAC-адрес интерфейса из эталонной секции [DEFAULTS] INI-файла. 
- * Если запись найдена, переключает комбобокс профилей на соответствующий пункт, 
- * избавляя от необходимости прописывать его вручную.
+/*
+ * Resolves the configured default MAC by current or alternative interface name.
+ * If no default exists, offers the permanent hardware address as a confirmed fallback.
  */
 void MacChangerWidget::setNativeMac() {
-    const QString currentDev = ui->mac_iface_dropbox->currentText();
+    const QString currentDev = ui->mac_iface_dropbox->currentText().trimmed();
     if (currentDev.isEmpty()) {
         return;
     }
 
-    const QString nativeMac =
-        m_configStore->settings()->value("DEFAULTS/" + currentDev).toString().trimmed().toUpper();
-    if (nativeMac.isEmpty()) {
-        QMessageBox::information(
-            this,
-            "No data",
-            QString("No default MAC address for interface %1 was found in [DEFAULTS].")
-                .arg(currentDev.toHtmlEscaped()));
+    AliasRepository *aliases = m_configStore->aliases();
+    if (!aliases) {
+        QMessageBox::warning(this, "No alias storage", "The alias configuration is unavailable.");
         return;
     }
 
-    const QString aliasName = "default_" + currentDev;
-    QString error;
-    if (m_configStore->aliases() &&
-        m_configStore->aliases()->macForAlias(aliasName).isEmpty() &&
-        !m_configStore->aliases()->upsert({}, aliasName, nativeMac, &error)) {
-        QMessageBox::warning(this, "Could not save default alias", error);
-        return;
+    const InterfaceDetails details = m_interfaceService
+        ? m_interfaceService->detailsFor(currentDev)
+        : InterfaceDetails{};
+
+    // Prefer a stable alternative name over the host-specific current name.
+    QStringList identifiers = details.alternativeNames;
+    if (!identifiers.contains(currentDev)) {
+        identifiers.append(currentDev);
+    }
+
+    QString selectedAlias;
+    for (const QString &identifier : identifiers) {
+        const QString candidateAlias = QStringLiteral("default_") + identifier;
+        const QString existingAliasMac = aliases->macForAlias(candidateAlias);
+        if (AliasRepository::isValidMac(existingAliasMac)) {
+            selectedAlias = candidateAlias;
+            break;
+        }
+
+        // Support [DEFAULTS] <interface-or-altname> = <MAC> as well.
+        const QString configuredMac =
+            m_configStore->settings()
+                ->value(QStringLiteral("DEFAULTS/") + identifier)
+                .toString()
+                .trimmed()
+                .toUpper();
+        if (!AliasRepository::isValidMac(configuredMac)) {
+            continue;
+        }
+
+        if (existingAliasMac.compare(configuredMac, Qt::CaseInsensitive) != 0) {
+            QString error;
+            const QString oldName = existingAliasMac.isEmpty() ? QString() : candidateAlias;
+            if (!aliases->upsert(
+                    oldName, candidateAlias, configuredMac, &error)) {
+                QMessageBox::warning(this, "Could not save default alias", error);
+                return;
+            }
+        }
+
+        selectedAlias = candidateAlias;
+        break;
+    }
+
+    // With no configured default, offer the permanent hardware address as a fallback.
+    if (selectedAlias.isEmpty()) {
+        if (!AliasRepository::isValidMac(details.permanentMac)) {
+            QMessageBox::information(
+                this,
+                "No default address",
+                QString("No default MAC is configured for %1, and the system did not report a usable permaddr.")
+                    .arg(currentDev.toHtmlEscaped()));
+            return;
+        }
+
+        const QString stableIdentifier = details.alternativeNames.isEmpty()
+            ? currentDev
+            : details.alternativeNames.first();
+        const QString fallbackAlias = QStringLiteral("default_") + stableIdentifier;
+        const QString existingMac = aliases->macForAlias(fallbackAlias);
+
+        const QMessageBox::StandardButton reply = QMessageBox::question(
+            this,
+            "Use permanent MAC as default",
+            QString(
+                "No default MAC is configured for interface <b>%1</b> "
+                "(or its alternative names).\n\n"
+                "Use its permanent address <b>%2</b> as the default and save "
+                "the profile <b>%3</b>?")
+                .arg(currentDev.toHtmlEscaped(),
+                     details.permanentMac.toHtmlEscaped(),
+                     fallbackAlias.toHtmlEscaped()),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+        if (reply != QMessageBox::Yes) {
+            return;
+        }
+
+        QString error;
+        const QString oldName = existingMac.isEmpty() ? QString() : fallbackAlias;
+        if (!aliases->upsert(
+                oldName, fallbackAlias, details.permanentMac, &error)) {
+            QMessageBox::warning(this, "Could not save default alias", error);
+            return;
+        }
+
+        selectedAlias = fallbackAlias;
     }
 
     loadConfig();
-    const int index = ui->mac_alias_dropbox->findText(aliasName, Qt::MatchFixedString);
+    const int index = ui->mac_alias_dropbox->findText(selectedAlias, Qt::MatchFixedString);
     if (index >= 0) {
         ui->mac_alias_dropbox->setCurrentIndex(index);
+    } else {
+        QMessageBox::warning(
+            this,
+            "Default profile unavailable",
+            QString("The default profile '%1' was saved but could not be selected.")
+                .arg(selectedAlias.toHtmlEscaped()));
     }
 }
-
 
 /* 
  * Алгоритм генерации валидного случайного MAC-адреса.

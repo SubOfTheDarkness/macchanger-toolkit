@@ -9,6 +9,8 @@ Built with C++17 and Qt 6. The application uses Linux networking tools directly:
 ### MAC address management
 - List network interfaces and inspect detailed link information.
 - Display the active MAC address, permanent address (permaddr) when the driver exposes it, and alternative interface names (altname).
+- Resolve the configured default interface and default MAC profiles by either the current interface name or one of its alternative names.
+- When no configured default MAC exists, offer the permanent address (permaddr) as a fallback and save it only after confirmation.
 - Apply a custom or locally administered unicast random MAC address through pkexec.
 - Save, rename, edit and remove MAC aliases in a dedicated editor.
 - Search aliases directly in the profile selector.

@@ -109,9 +109,10 @@ protected:
             const QColor pointColor = point.isLoss
                 ? QColor("#ff4f4f")
                 : QColor("#00C3FF");
-            const qreal radius = point.isLoss ? 4.0 : 3.0;
+            // Keep loss markers the same compact size as successful replies.
+            constexpr qreal radius = 2.5;
 
-            painter.setPen(QPen(QColor("#0c0c0c"), 1));
+            painter.setPen(QPen(QColor("#0c0c0c"), 0.8));
             painter.setBrush(pointColor);
             painter.drawEllipse(position, radius, radius);
         }

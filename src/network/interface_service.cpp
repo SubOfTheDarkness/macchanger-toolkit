@@ -4,6 +4,46 @@
 
 #include <QRegularExpression>
 
+namespace {
+
+InterfaceDetails parseInterfaceDetails(const QString &interfaceName,
+                                       const QString &rawDetails)
+{
+    InterfaceDetails details;
+    details.interfaceName = interfaceName;
+    details.success = true;
+    details.rawDetails = rawDetails.trimmed();
+
+    static const QRegularExpression currentMacRegex(
+        QStringLiteral("\\blink/ether\\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})"));
+    static const QRegularExpression permanentMacRegex(
+        QStringLiteral("\\bpermaddr\\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})"));
+    static const QRegularExpression alternativeNameRegex(
+        QStringLiteral("\\baltname\\s+(\\S+)"));
+
+    const auto currentMatch = currentMacRegex.match(details.rawDetails);
+    if (currentMatch.hasMatch()) {
+        details.currentMac = currentMatch.captured(1).toUpper();
+    }
+
+    const auto permanentMatch = permanentMacRegex.match(details.rawDetails);
+    if (permanentMatch.hasMatch()) {
+        details.permanentMac = permanentMatch.captured(1).toUpper();
+    }
+
+    auto names = alternativeNameRegex.globalMatch(details.rawDetails);
+    while (names.hasNext()) {
+        const QString alternativeName = names.next().captured(1);
+        if (!details.alternativeNames.contains(alternativeName)) {
+            details.alternativeNames.append(alternativeName);
+        }
+    }
+
+    return details;
+}
+
+} // namespace
+
 InterfaceService::InterfaceService(QObject *parent)
     : QObject(parent)
 {
@@ -21,7 +61,7 @@ void InterfaceService::refreshInterfaces()
 
     auto *task = new CommandTask(
         QStringLiteral("ip"),
-        {QStringLiteral("-o"), QStringLiteral("link"), QStringLiteral("show")},
+        {QStringLiteral("-d"), QStringLiteral("link"), QStringLiteral("show")},
         5000,
         this);
     m_listTask = task;
@@ -44,35 +84,51 @@ void InterfaceService::refreshInterfaces()
                 }
                 emit interfacesReady({}, error);
             } else {
-                QStringList interfaces;
                 const QString output = QString::fromLocal8Bit(result.standardOutput);
+                const QRegularExpression headerRegex(
+                    QStringLiteral("^\\d+:\\s+([^:]+):"));
 
-                for (const QString &line : output.split('\n')) {
-                    if (line.trimmed().isEmpty()) {
-                        continue;
+                QVector<InterfaceDetails> inventory;
+                QStringList interfaces;
+                QString currentName;
+                QStringList currentBlock;
+
+                const auto finishCurrentBlock = [&]() {
+                    if (currentName.isEmpty()) {
+                        return;
                     }
 
-                    const int firstColon = line.indexOf(':');
-                    const int secondColon = line.indexOf(':', firstColon + 1);
-                    if (firstColon < 0 || secondColon < 0) {
-                        continue;
-                    }
+                    const InterfaceDetails details = parseInterfaceDetails(
+                        currentName, currentBlock.join(QLatin1Char('\n')));
+                    inventory.append(details);
 
-                    QString name = line.mid(
-                        firstColon + 1,
-                        secondColon - firstColon - 1).trimmed();
-                    const int peerSuffix = name.indexOf('@');
-                    if (peerSuffix >= 0) {
-                        name.truncate(peerSuffix);
+                    if (currentName != QStringLiteral("lo") &&
+                        !interfaces.contains(currentName)) {
+                        interfaces.append(currentName);
                     }
+                };
 
-                    if (!name.isEmpty() &&
-                        name != QStringLiteral("lo") &&
-                        !interfaces.contains(name)) {
-                        interfaces.append(name);
+                const QStringList lines = output.split(QLatin1Char('\n'));
+                for (const QString &line : lines) {
+                    const auto headerMatch = headerRegex.match(line);
+                    if (headerMatch.hasMatch()) {
+                        finishCurrentBlock();
+
+                        currentName = headerMatch.captured(1).trimmed();
+                        const int peerSuffix = currentName.indexOf('@');
+                        if (peerSuffix >= 0) {
+                            currentName.truncate(peerSuffix);
+                        }
+
+                        currentBlock.clear();
+                        currentBlock.append(line);
+                    } else if (!currentName.isEmpty()) {
+                        currentBlock.append(line);
                     }
                 }
+                finishCurrentBlock();
 
+                m_inventory = inventory;
                 emit interfacesReady(interfaces, {});
             }
         }
@@ -142,30 +198,13 @@ void InterfaceService::inspect(const QString &interfaceName)
                         QStringLiteral("ip exited with code %1.").arg(result.exitCode);
                 }
             } else {
-                static const QRegularExpression currentMacRegex(
-                    QStringLiteral("\\blink/ether\\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})"));
-                static const QRegularExpression permanentMacRegex(
-                    QStringLiteral("\\bpermaddr\\s+(([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})"));
-                static const QRegularExpression alternativeNameRegex(
-                    QStringLiteral("\\baltname\\s+(\\S+)"));
-
-                const auto currentMatch = currentMacRegex.match(details.rawDetails);
-                if (currentMatch.hasMatch()) {
-                    details.currentMac = currentMatch.captured(1).toUpper();
-                }
-
-                const auto permanentMatch =
-                    permanentMacRegex.match(details.rawDetails);
-                if (permanentMatch.hasMatch()) {
-                    details.permanentMac = permanentMatch.captured(1).toUpper();
-                }
-
-                auto names = alternativeNameRegex.globalMatch(details.rawDetails);
-                while (names.hasNext()) {
-                    const QString alternativeName =
-                        names.next().captured(1);
-                    if (!details.alternativeNames.contains(alternativeName)) {
-                        details.alternativeNames.append(alternativeName);
+                details = parseInterfaceDetails(
+                    name,
+                    QString::fromLocal8Bit(result.standardOutput));
+                for (InterfaceDetails &cached : m_inventory) {
+                    if (cached.interfaceName == name) {
+                        cached = details;
+                        break;
                     }
                 }
             }
@@ -177,4 +216,40 @@ void InterfaceService::inspect(const QString &interfaceName)
     });
 
     task->start();
+}
+
+
+QString InterfaceService::resolveInterfaceName(const QString &configuredName) const
+{
+    const QString target = configuredName.trimmed();
+    if (target.isEmpty()) {
+        return {};
+    }
+
+    for (const InterfaceDetails &details : m_inventory) {
+        if (details.interfaceName == target) {
+            return details.interfaceName;
+        }
+    }
+
+    for (const InterfaceDetails &details : m_inventory) {
+        if (details.alternativeNames.contains(target)) {
+            return details.interfaceName;
+        }
+    }
+
+    return {};
+}
+
+InterfaceDetails InterfaceService::detailsFor(const QString &interfaceName) const
+{
+    for (const InterfaceDetails &details : m_inventory) {
+        if (details.interfaceName == interfaceName) {
+            return details;
+        }
+    }
+
+    InterfaceDetails missing;
+    missing.interfaceName = interfaceName;
+    return missing;
 }

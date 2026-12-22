@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 class CommandTask;
 
@@ -31,11 +32,15 @@ public:
     void refreshInterfaces();
     void inspect(const QString &interfaceName);
 
+    QString resolveInterfaceName(const QString &configuredName) const;
+    InterfaceDetails detailsFor(const QString &interfaceName) const;
+
 signals:
     void interfacesReady(const QStringList &interfaces, const QString &errorString);
     void interfaceInspected(const InterfaceDetails &details);
 
 private:
+    QVector<InterfaceDetails> m_inventory;
     CommandTask *m_listTask = nullptr;
     CommandTask *m_inspectTask = nullptr;
 };
