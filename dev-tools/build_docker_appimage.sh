@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-app_version="$(sed -n 's/^project(macchanger-toolkit VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)"
+app_version="$(tr -d '[:space:]' < VERSION)"
 if [[ -z "$app_version" ]]; then
-    echo "[-] Could not read the project version from CMakeLists.txt." >&2
+    echo "[-] Could not read the project version from VERSION." >&2
     exit 1
 fi
 

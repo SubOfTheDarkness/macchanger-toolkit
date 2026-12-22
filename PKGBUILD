@@ -1,6 +1,6 @@
 # Maintainer: SubOfTheDarkness <204970490+SubOfTheDarkness@users.noreply.github.com>
 pkgname=macchanger-toolkit
-pkgver=1.0.4
+pkgver="$(tr -d '[:space:]' < "$startdir/VERSION")"
 pkgrel=1
 pkgdesc="Linux MAC address manager and network diagnostics toolkit (Qt6/CMake)"
 arch=('x86_64')

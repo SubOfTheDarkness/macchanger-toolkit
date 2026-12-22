@@ -47,6 +47,8 @@ The scanner limits a sweep to 4094 host addresses. Larger networks are rejected 
 
 ## Build
 
+The project version is maintained in the root `VERSION` file and is shared by CMake and package builds.
+
 ~~~sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
