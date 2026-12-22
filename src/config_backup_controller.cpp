@@ -10,6 +10,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QUrl>
+#include <QWidget>
 
 ConfigBackupController::ConfigBackupController(
     QWidget *dialogParent,

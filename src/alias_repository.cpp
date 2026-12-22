@@ -1,6 +1,7 @@
 #include "alias_repository.h"
 
 #include <QRegularExpression>
+#include <QStringList>
 #include <QSet>
 #include <utility>
 

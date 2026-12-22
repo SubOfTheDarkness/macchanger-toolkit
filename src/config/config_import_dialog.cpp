@@ -1,5 +1,6 @@
 #include "config_import_dialog.h"
 
+#include <QAbstractItemView>
 #include <QBrush>
 #include <QColor>
 #include <QHBoxLayout>

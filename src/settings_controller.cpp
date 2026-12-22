@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QSet>
 #include <QTabWidget>
+#include <QWidget>
 #include <QUrl>
 
 SettingsController::SettingsController(

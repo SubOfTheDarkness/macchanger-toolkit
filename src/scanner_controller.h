@@ -3,9 +3,9 @@
 #include <QObject>
 
 #include "scan_worker.h"
+#include "system/command_task.h"
 
 class AliasRepository;
-struct CommandResult;
 class NeighborCacheService;
 class QComboBox;
 class QLabel;

@@ -6,7 +6,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
-#include <QStringConverter>
 #include <QStandardPaths>
 #include <QTextStream>
 

@@ -21,6 +21,7 @@
 #include <QStyle>
 #include <QTextEdit>
 #include <QVBoxLayout>
+#include <QWidget>
 
 MacTabController::MacTabController(QWidget *dialogParent,
                                    ConfigStore *configStore,

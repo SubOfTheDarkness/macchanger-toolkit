@@ -10,6 +10,10 @@
 #include <QIcon>
 #include <QLabel>
 #include <QPushButton>
+#include <QAction>
+#include <QIcon>
+#include <QLabel>
+#include <QPushButton>
 #include <QSystemTrayIcon>
 #include <QMenu>
 #include <QCloseEvent>
