@@ -3,7 +3,17 @@
 #include "terminal_about_dialog.h"
 #include "terminal_help_dialog.h"
 #include "ping_tab.h"
+#include "alias_repository.h"
+#include "alias_editor_dialog.h"
+#include "config/config_store.h"
+#include "mac/mac_address_service.h"
+#include "network/interface_service.h"
+#include "network/neighbor_cache_service.h"
+#include "system/autostart_manager.h"
+#include "system/command_task.h"
+#include "system/notification_service.h"
 #include <QMessageBox>
+#include <QProcess>
 #include <QFile>
 #include <QSystemTrayIcon>
 #include <QMap>
