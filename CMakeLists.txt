@@ -52,6 +52,8 @@ add_executable(macchanger-toolkit
     src/ping_graph.h
     src/scan_worker.h
     src/scan_worker.cpp
+    src/scanner_controller.h
+    src/scanner_controller.cpp
     src/terminal_help_dialog.cpp
     src/terminal_help_dialog.h
     resources/resources.qrc

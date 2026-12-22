@@ -54,29 +54,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     ui->setupUi(this);
     m_configStore = new ConfigStore(this);
 
-    m_neighborCacheService = new NeighborCacheService(this);
-    connect(m_neighborCacheService, &NeighborCacheService::finished, this,
-            [this](const QString &interface, const CommandResult &result) {
-        ui->scan_flush_arp_btn->setEnabled(true);
-
-        if (result.success()) {
-            ui->scan_status_lbl->setText(
-                QString("IPv4 neighbor cache flushed for %1.").arg(interface));
-        } else {
-            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
-            if (details.isEmpty()) {
-                details = result.errorString;
-            }
-            if (details.isEmpty()) {
-                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
-            }
-            const QString status = result.timedOut
-                ? QStringLiteral("Neighbor-cache operation timed out.")
-                : QStringLiteral("Could not clear neighbor cache: %1").arg(details);
-            ui->scan_status_lbl->setText(status);
-        }
-    });
-
     m_interfaceService = new InterfaceService(this);
     connect(m_interfaceService, &InterfaceService::interfacesReady, this,
             [this](const QStringList &interfaces, const QString &error) {
@@ -179,6 +156,23 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
             infoDialog->show();
         }
     });
+
+    m_scannerController = new ScannerController(
+        this,
+        ui->mac_iface_dropbox,
+        ui->scan_table,
+        ui->scan_status_lbl,
+        ui->scan_progress,
+        ui->scan_start_btn,
+        ui->scan_cancel_btn,
+        ui->scan_flush_arp_btn,
+        ui->scan_save_btn,
+        ui->scan_macchage_btn,
+        m_configStore->aliases());
+    connect(m_scannerController, &ScannerController::aliasesChanged,
+            this, &MacChangerWidget::loadConfig);
+    connect(m_scannerController, &ScannerController::macChangeRequested,
+            this, &MacChangerWidget::applyScannerSelection);
 
     m_macAddressService = new MacAddressService(this);
     connect(m_macAddressService, &MacAddressService::finished, this,
@@ -372,16 +366,8 @@ void MacChangerWidget::initConnections() {
     connect(ui->sett_ping_logs_folder_btn, &QPushButton::clicked, this, &MacChangerWidget::openLogsDirAction);
     connect(ui->sett_ping_logs_delete_btn, &QPushButton::clicked, this, &MacChangerWidget::deleteOldLogsAction); 
 
-    connect(ui->scan_start_btn, &QPushButton::clicked, this, &MacChangerWidget::startNetworkScan);
-    connect(ui->scan_cancel_btn, &QPushButton::clicked, this, &MacChangerWidget::cancelNetworkScan);
-    connect(ui->scan_flush_arp_btn, &QPushButton::clicked, this, &MacChangerWidget::flushArpCache);
-    connect(ui->scan_save_btn, &QPushButton::clicked, this, &MacChangerWidget::saveSelectedAlias);
-    connect(ui->scan_macchage_btn, &QPushButton::clicked, this, &MacChangerWidget::changeMacFromScanner);
 
-    ui->scan_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->scan_table->setSelectionMode(QAbstractItemView::SingleSelection);
 
-    ui->scan_progress->setVisible(false);
 
     connect(ui->mac_address_entry, &QLineEdit::textChanged, this, [this](const QString &text) {
         bool isValid = ui->mac_address_entry->hasAcceptableInput();
@@ -1063,168 +1049,10 @@ void MacChangerWidget::closePingTab(int index) {
     }
 }
 
-void MacChangerWidget::startNetworkScan() {
-    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
-    if (interface.isEmpty()) {
-        onScanFailed("Select a network interface before scanning.");
-        return;
-    }
-
-    if (m_scanWorker && m_scanWorker->isRunning()) {
-        return;
-    }
-
-    ui->scan_start_btn->setEnabled(false);
-    ui->scan_cancel_btn->setEnabled(true);
-    ui->scan_status_lbl->setText(QString("Scanning interface %1...").arg(interface));
-    ui->scan_progress->setVisible(true);
-    ui->scan_progress->setRange(0, 0);
-    ui->scan_progress->setValue(0);
-    ui->scan_table->clearContents();
-    ui->scan_table->setRowCount(0);
-
-    if (!m_scanWorker) {
-        m_scanWorker = new ScanWorker(this);
-        connect(m_scanWorker, &ScanWorker::scanProgress, this,
-                [this](int completed, int total) {
-            ui->scan_progress->setRange(0, total);
-            ui->scan_progress->setValue(completed);
-            ui->scan_status_lbl->setText(
-                QString("Scanning network: %1 / %2 hosts...")
-                    .arg(completed)
-                    .arg(total));
-        });
-        connect(m_scanWorker, &ScanWorker::scanFinished,
-                this, &MacChangerWidget::onScanFinished);
-        connect(m_scanWorker, &ScanWorker::scanFailed,
-                this, &MacChangerWidget::onScanFailed);
-        connect(m_scanWorker, &ScanWorker::scanCancelled, this, [this]() {
-            ui->scan_progress->setVisible(false);
-            ui->scan_start_btn->setEnabled(true);
-            ui->scan_cancel_btn->setEnabled(false);
-            ui->scan_status_lbl->setText("Scan cancelled.");
-        });
-    }
-
-    m_scanWorker->start(interface);
-}
-
-
-void MacChangerWidget::cancelNetworkScan() {
-    if (!m_scanWorker || !m_scanWorker->isRunning()) {
-        return;
-    }
-
-    ui->scan_cancel_btn->setEnabled(false);
-    ui->scan_status_lbl->setText("Cancelling network scan...");
-    m_scanWorker->cancel();
-}
-
-void MacChangerWidget::onScanFailed(const QString &reason) {
-    ui->scan_progress->setVisible(false);
-    ui->scan_start_btn->setEnabled(true);
-    ui->scan_cancel_btn->setEnabled(false);
-    ui->scan_status_lbl->setText(
-        QString("Scan failed: %1").arg(reason.toHtmlEscaped()));
-}
-
-void MacChangerWidget::onScanFinished(const QVector<DiscoveredDevice> &devices) {
-    ui->scan_progress->setVisible(false);
-    ui->scan_start_btn->setEnabled(true);
-    ui->scan_cancel_btn->setEnabled(false);
-    ui->scan_status_lbl->setText(QString("Found %1 devices.").arg(devices.size()));
-    ui->scan_table->setRowCount(devices.size());
-
-    QMap<QString, QString> macToNameMap;
-    if (m_configStore->aliases()) {
-        for (const AliasEntry &entry : m_configStore->aliases()->entries()) {
-            macToNameMap[entry.mac.toUpper()] = entry.name;
-        }
-    }
-
-    for (int i = 0; i < devices.size(); ++i) {
-        const DiscoveredDevice &device = devices.at(i);
-
-        auto *ipItem = new QTableWidgetItem(device.ip);
-        ipItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-        ui->scan_table->setItem(i, 0, ipItem);
-
-        auto *macItem = new QTableWidgetItem(device.mac);
-        macItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-        ui->scan_table->setItem(i, 1, macItem);
-
-        const QString existingAlias = macToNameMap.value(device.mac.toUpper());
-        auto *nameItem = new QTableWidgetItem(existingAlias);
-        nameItem->setFlags(Qt::ItemIsEnabled |
-                           Qt::ItemIsSelectable |
-                           Qt::ItemIsEditable);
-        nameItem->setData(Qt::UserRole, existingAlias);
-        if (!existingAlias.isEmpty()) {
-            nameItem->setForeground(QBrush(QColor("#00C3FF")));
-        }
-        ui->scan_table->setItem(i, 2, nameItem);
-    }
-
-    ui->scan_table->resizeColumnsToContents();
-}
-
-
-void MacChangerWidget::saveSelectedAlias() {
-    const int currentRow = ui->scan_table->currentRow();
-    if (currentRow < 0) {
-        QMessageBox::warning(this, "Selection Error",
-                             "Please select a row in the table first.");
-        return;
-    }
-
-    QTableWidgetItem *macItem = ui->scan_table->item(currentRow, 1);
-    QTableWidgetItem *nameItem = ui->scan_table->item(currentRow, 2);
-    if (!macItem || !nameItem) {
-        return;
-    }
-
-    const QString newName = nameItem->text().trimmed();
-    const QString oldName = nameItem->data(Qt::UserRole).toString();
-    const QString macAddress = macItem->text().trimmed().toUpper();
-
-    QString error;
-    if (!m_configStore->aliases() ||
-        !m_configStore->aliases()->upsert(oldName, newName, macAddress, &error)) {
-        QMessageBox::warning(this, "Could not save alias", error);
-        return;
-    }
-
-    const QString normalizedName = AliasRepository::normalizeName(newName);
-    nameItem->setText(normalizedName);
-    nameItem->setData(Qt::UserRole, normalizedName);
-    nameItem->setForeground(QBrush(QColor("#00C3FF")));
-
-    loadConfig();
-    QMessageBox::information(
-        this,
-        "Alias saved",
-        oldName.isEmpty()
-            ? QString("Alias '%1' has been added.").arg(normalizedName)
-            : QString("Alias '%1' has been updated.").arg(normalizedName));
-}
-
-
-void MacChangerWidget::changeMacFromScanner() {
-    const int currentRow = ui->scan_table->currentRow();
-    if (currentRow < 0) {
-        QMessageBox::warning(this, "Selection Error",
-                             "Please select a device from the table first.");
-        return;
-    }
-
-    QTableWidgetItem *macItem = ui->scan_table->item(currentRow, 1);
-    QTableWidgetItem *nameItem = ui->scan_table->item(currentRow, 2);
-    if (!macItem || !nameItem) {
-        return;
-    }
-
-    const QString macAddress = macItem->text().toUpper();
-    const QString deviceName = nameItem->text().trimmed();
+void MacChangerWidget::applyScannerSelection(
+    const QString &macAddress,
+    const QString &deviceName)
+{
     ui->main_tabs->setCurrentIndex(0);
 
     const int aliasIndex =
@@ -1249,46 +1077,6 @@ void MacChangerWidget::changeMacFromScanner() {
     ui->mac_status_lbl->setProperty("state", "default");
     ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
     ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-}
-
-
-
-/* Слот перехватывает сигнал падения сети из любого таба */
-void MacChangerWidget::flushArpCache() {
-    if (!m_neighborCacheService || m_neighborCacheService->isBusy()) {
-        return;
-    }
-
-    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
-    if (interface.isEmpty()) {
-        QMessageBox::warning(
-            this,
-            "No interface selected",
-            "Select a network interface before clearing its neighbor cache.");
-        return;
-    }
-
-    const QMessageBox::StandardButton reply = QMessageBox::question(
-        this,
-        "Clear ARP cache",
-        QString("Flush IPv4 neighbor entries for interface <b>%1</b>?")
-            .arg(interface.toHtmlEscaped()),
-        QMessageBox::Yes | QMessageBox::No);
-    if (reply != QMessageBox::Yes) {
-        return;
-    }
-
-    ui->scan_flush_arp_btn->setEnabled(false);
-    ui->scan_status_lbl->setText(
-        QString("Clearing IPv4 neighbor cache on %1...").arg(interface));
-
-    QString error;
-    if (!m_neighborCacheService->flushIpv4(interface, &error)) {
-        ui->scan_flush_arp_btn->setEnabled(true);
-        ui->scan_status_lbl->setText(
-            QString("Could not start neighbor-cache operation: %1")
-                .arg(error.toHtmlEscaped()));
-    }
 }
 
 void MacChangerWidget::onAutostartToggled(bool checked) {
