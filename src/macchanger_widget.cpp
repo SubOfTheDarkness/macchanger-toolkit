@@ -3,23 +3,16 @@
 #include "terminal_about_dialog.h"
 #include "terminal_help_dialog.h"
 #include "ping_tab.h"
-#include "alias_repository.h"
-#include "alias_editor_dialog.h"
 #include "config/config_store.h"
+#include "mac_tab_controller.h"
 #include "config/config_backup_service.h"
 #include "config/config_import_dialog.h"
-#include "mac/mac_address_service.h"
-#include "network/interface_service.h"
-#include "network/neighbor_cache_service.h"
 #include "system/autostart_manager.h"
-#include "system/command_task.h"
 #include "system/notification_service.h"
 #include <QMessageBox>
 #include <QProcess>
 #include <QFile>
 #include <QSystemTrayIcon>
-#include <QCompleter>
-#include <QStyle>
 #include <QMenu>
 #include <QCloseEvent>
 #include <QFileInfo>
@@ -28,11 +21,6 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QKeySequence>
-#include <QTextEdit>
-#include <QDialog>
-#include <QVBoxLayout>
-#include <QRandomGenerator>
-#include <QInputDialog>
 #include <QFileDialog>
 #include <QDesktopServices>
 #include <QUrl>
@@ -53,108 +41,25 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     ui->setupUi(this);
     m_configStore = new ConfigStore(this);
 
-    m_interfaceService = new InterfaceService(this);
-    connect(m_interfaceService, &InterfaceService::interfacesReady, this,
-            [this](const QStringList &interfaces, const QString &error) {
-        ui->mac_reload_ifaces_btn->setEnabled(true);
+    MacTabWidgets macWidgets;
+    macWidgets.interfaceSelector = ui->mac_iface_dropbox;
+    macWidgets.aliasSelector = ui->mac_alias_dropbox;
+    macWidgets.addressEntry = ui->mac_address_entry;
+    macWidgets.currentMacLabel = ui->mac_current_lbl;
+    macWidgets.permanentMacLabel = ui->mac_permaddr_lbl;
+    macWidgets.alternativeNamesLabel = ui->mac_altname_lbl;
+    macWidgets.aliasAddressLabel = ui->mac_alias_address_lbl;
+    macWidgets.aliasAddressInfoLabel = ui->info_mac_alias_address_lbl;
+    macWidgets.statusLabel = ui->mac_status_lbl;
+    macWidgets.reloadInterfacesButton = ui->mac_reload_ifaces_btn;
+    macWidgets.interfaceInfoButton = ui->mac_iface_info_btn;
+    macWidgets.applyButton = ui->mac_apply_btn;
+    macWidgets.defaultMacButton = ui->mac_default_addr_btn;
+    macWidgets.editAliasesButton = ui->mac_alias_edit_btn;
+    macWidgets.randomMacButton = ui->mac_random_btn;
+    macWidgets.saveProfileButton = ui->mac_save_btn;
 
-        if (!error.isEmpty()) {
-            ui->mac_status_lbl->setText(
-                QString("Status Error: Could not list interfaces. %1")
-                    .arg(error.toHtmlEscaped()));
-            ui->mac_status_lbl->setProperty("state", "danger");
-            ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-            ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-            return;
-        }
-
-        ui->mac_iface_dropbox->blockSignals(true);
-        ui->mac_iface_dropbox->clear();
-        ui->mac_iface_dropbox->addItems(interfaces);
-
-        int index = -1;
-        if (!m_pendingInterfaceSelection.isEmpty()) {
-            const QString resolvedPending =
-                m_interfaceService->resolveInterfaceName(m_pendingInterfaceSelection);
-            index = ui->mac_iface_dropbox->findText(resolvedPending);
-        }
-        if (index < 0) {
-            const QString configuredDefault =
-                m_configStore->settings()->value("DEFAULTS/interface", "wlan0").toString();
-            const QString resolvedDefault =
-                m_interfaceService->resolveInterfaceName(configuredDefault);
-            index = ui->mac_iface_dropbox->findText(resolvedDefault);
-        }
-        if (index >= 0) {
-            ui->mac_iface_dropbox->setCurrentIndex(index);
-        }
-        ui->mac_iface_dropbox->blockSignals(false);
-
-        ui->mac_status_lbl->setText("Status: Network interfaces updated.");
-        ui->mac_status_lbl->setProperty("state", "default");
-        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-
-        updateCurrentMac(ui->mac_iface_dropbox->currentText());
-    });
-
-    connect(m_interfaceService, &InterfaceService::interfaceInspected, this,
-            [this](const InterfaceDetails &details) {
-        ui->mac_iface_info_btn->setEnabled(true);
-
-        if (!details.success) {
-            ui->mac_current_lbl->setText("Interface reading error");
-            ui->mac_permaddr_lbl->setText("—");
-            ui->mac_altname_lbl->setText("—");
-            ui->mac_status_lbl->setText(
-                QString("Status Error: Could not read %1. %2")
-                    .arg(details.interfaceName.toHtmlEscaped(),
-                         details.errorString.toHtmlEscaped()));
-            ui->mac_status_lbl->setProperty("state", "danger");
-        } else {
-            ui->mac_current_lbl->setText(
-                details.currentMac.isEmpty()
-                    ? QStringLiteral("Not specified / Dynamic")
-                    : details.currentMac);
-            ui->mac_permaddr_lbl->setText(
-                details.permanentMac.isEmpty()
-                    ? QStringLiteral("Not reported")
-                    : details.permanentMac);
-            ui->mac_altname_lbl->setText(
-                details.alternativeNames.isEmpty()
-                    ? QStringLiteral("—")
-                    : details.alternativeNames.join(", "));
-
-            ui->mac_status_lbl->setText(
-                details.currentMac.isEmpty()
-                    ? QStringLiteral("Status: Virtual or unconfigured link detected.")
-                    : QStringLiteral("Status: Ready"));
-            ui->mac_status_lbl->setProperty("state", "default");
-        }
-
-        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-
-        if (m_showInterfaceDetails) {
-            m_showInterfaceDetails = false;
-            auto *infoDialog = new QDialog(this);
-            infoDialog->setWindowTitle("Interface Info: " + details.interfaceName);
-            infoDialog->setMinimumSize(520, 320);
-
-            auto *layout = new QVBoxLayout(infoDialog);
-            auto *txtInfo = new QTextEdit(infoDialog);
-            txtInfo->setReadOnly(true);
-            txtInfo->setStyleSheet(
-                "background-color: #2d3436; color: #00cec9; "
-                "font-family: monospace; font-size: 11px;");
-            txtInfo->setPlainText(
-                details.success ? details.rawDetails : details.errorString);
-
-            layout->addWidget(txtInfo);
-            infoDialog->setAttribute(Qt::WA_DeleteOnClose);
-            infoDialog->show();
-        }
-    });
+    m_macTabController = new MacTabController(this, m_configStore, macWidgets);
 
     m_scannerController = new ScannerController(
         this,
@@ -169,57 +74,10 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
         ui->scan_macchage_btn,
         m_configStore->aliases());
     connect(m_scannerController, &ScannerController::aliasesChanged,
-            this, &MacChangerWidget::loadConfig);
+            this, [this]() { m_macTabController->reloadAliases(); });
     connect(m_scannerController, &ScannerController::macChangeRequested,
             this, &MacChangerWidget::applyScannerSelection);
 
-    m_macAddressService = new MacAddressService(this);
-    connect(m_macAddressService, &MacAddressService::finished, this,
-            [this](const QString &interface, const QString &mac,
-                   const CommandResult &result) {
-        ui->mac_apply_btn->setEnabled(true);
-
-        if (result.success()) {
-            ui->mac_status_lbl->setText(
-                QString("Status: MAC address changed to %1 on %2!").arg(mac, interface));
-            ui->mac_status_lbl->setProperty("state", "success");
-            QMessageBox::information(this, "Success", "MAC address successfully changed.");
-            loadSystemInterfaces();
-        } else {
-            QString details = QString::fromLocal8Bit(result.standardError).trimmed();
-            if (details.isEmpty()) {
-                details = result.errorString;
-            }
-            if (details.isEmpty()) {
-                details = QStringLiteral("pkexec exited with code %1.").arg(result.exitCode);
-            }
-
-            const QString status = result.timedOut
-                ? QStringLiteral("Status Error: Privileged operation timed out.")
-                : QStringLiteral("Status Error: MAC address change failed.");
-            ui->mac_status_lbl->setText(status);
-            ui->mac_status_lbl->setProperty("state", "danger");
-            QMessageBox::critical(
-                this,
-                "MAC address change failed",
-                QString("The operation could not be completed.\n\n%1").arg(details));
-        }
-
-        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-    });
-
-    ui->mac_alias_dropbox->setEditable(true);
-    ui->mac_alias_dropbox->setInsertPolicy(QComboBox::NoInsert);
-    if (QCompleter *aliasCompleter = ui->mac_alias_dropbox->completer()) {
-        aliasCompleter->setCaseSensitivity(Qt::CaseInsensitive);
-        aliasCompleter->setFilterMode(Qt::MatchContains);
-        aliasCompleter->setCompletionMode(QCompleter::PopupCompletion);
-    }
-
-    ui->mac_address_entry->setInputMask("HH:HH:HH:HH:HH:HH;_");
-
-    
     if (m_hasTraySupport) {
         initTray();
     }
@@ -229,11 +87,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     
     initConnections();
     initShortcuts(); 
-    loadConfig();
-    loadSystemInterfaces();
-    
-    updateCurrentMac(ui->mac_iface_dropbox->currentText());
-    updateProfileMac(ui->mac_alias_dropbox->currentText());
     
     ui->subtabs_ping->setTabsClosable(true);
     connect(ui->subtabs_ping, &QTabWidget::tabCloseRequested, this, &MacChangerWidget::closePingTab);
@@ -332,20 +185,13 @@ void MacChangerWidget::initTray() {
  * динамическое изменение цвета его фона, если адрес введен некорректно или не полностью.
  */
 void MacChangerWidget::initConnections() {
-    connect(ui->mac_iface_dropbox, &QComboBox::currentTextChanged, this, &MacChangerWidget::updateCurrentMac);
-    connect(ui->mac_reload_ifaces_btn, &QPushButton::clicked, this, &MacChangerWidget::loadSystemInterfaces);
-    connect(ui->mac_alias_dropbox, &QComboBox::currentTextChanged, this, &MacChangerWidget::updateProfileMac);
-    connect(ui->mac_alias_edit_btn, &QPushButton::clicked, this, &MacChangerWidget::editAliases);
     
     connect(ui->cfg_reload_btn, &QPushButton::clicked, this, &MacChangerWidget::reloadConfigAction);
     connect(ui->cfg_open_btn, &QPushButton::clicked, this, &MacChangerWidget::openConfigAction);
     connect(ui->cfg_export_btn, &QPushButton::clicked, this, &MacChangerWidget::exportConfigAction);
     connect(ui->cfg_import_btn, &QPushButton::clicked, this, &MacChangerWidget::importConfigAction);
 
-    connect(ui->mac_apply_btn, &QPushButton::clicked, this, &MacChangerWidget::applyMacChange);
     
-    connect(ui->mac_default_addr_btn, &QPushButton::clicked, this, &MacChangerWidget::setNativeMac);
-    connect(ui->mac_iface_info_btn, &QPushButton::clicked, this, &MacChangerWidget::showInterfaceInfo);
     connect(ui->mac_help_btn, &QPushButton::clicked, this, [this]() {
         TerminalHelpDialog::showHelp(this, "MAC Help", 0);
     });
@@ -353,8 +199,6 @@ void MacChangerWidget::initConnections() {
         TerminalHelpDialog::showHelp(this, "Scanner Help", 1);
     });
 
-    connect(ui->mac_random_btn, &QPushButton::clicked, this, &MacChangerWidget::handleRandomMac);
-    connect(ui->mac_save_btn, &QPushButton::clicked, this, &MacChangerWidget::handleSaveProfile);
 
     connect(ui->ping_add_tab_btn, &QPushButton::clicked, this, &MacChangerWidget::createNewPingTab);
 
@@ -368,70 +212,13 @@ void MacChangerWidget::initConnections() {
 
 
 
-    connect(ui->mac_address_entry, &QLineEdit::textChanged, this, [this](const QString &text) {
-        bool isValid = ui->mac_address_entry->hasAcceptableInput();
-        ui->mac_apply_btn->setEnabled(isValid);
 
-        ui->mac_save_btn->setEnabled(isValid);
-        
-        QString rawText = text;
-        rawText.remove(':').remove('_');
-        
-        bool hasError = !isValid && !rawText.trimmed().isEmpty();
-        
-        if (ui->mac_address_entry->property("error").toBool() != hasError) {
-            ui->mac_address_entry->setProperty("error", hasError);
-            ui->mac_address_entry->style()->unpolish(ui->mac_address_entry);
-            ui->mac_address_entry->style()->polish(ui->mac_address_entry);
-        }
-    });
 
 }
 
 /* 
  * Считывает все сохраненные профили и алиасы MAC-адресов из INI-файла настроек 
  * и заполняет ими выпадающий список на форме, предварительно добавив пункт кастомного ввода.
- */
-void MacChangerWidget::loadConfig() {
-    const QString previousSelection = ui->mac_alias_dropbox->currentText();
-    ui->mac_alias_dropbox->blockSignals(true);
-    ui->mac_alias_dropbox->clear();
-    ui->mac_alias_dropbox->addItem("[Enter Custom]");
-
-    if (m_configStore->aliases()) {
-        for (const AliasEntry &entry : m_configStore->aliases()->entries()) {
-            ui->mac_alias_dropbox->addItem(entry.name);
-        }
-    }
-
-    int index = ui->mac_alias_dropbox->findText(previousSelection, Qt::MatchFixedString);
-    if (index < 0) {
-        index = 0;
-    }
-    ui->mac_alias_dropbox->setCurrentIndex(index);
-    ui->mac_alias_dropbox->blockSignals(false);
-    updateProfileMac(ui->mac_alias_dropbox->currentText());
-}
-
-
-void MacChangerWidget::editAliases() {
-    AliasEditorDialog dialog(m_configStore->aliases(), this);
-    const QString previousSelection = ui->mac_alias_dropbox->currentText();
-
-    if (dialog.exec() == QDialog::Accepted) {
-        loadConfig();
-        const int index = ui->mac_alias_dropbox->findText(previousSelection,
-                                                           Qt::MatchFixedString);
-        if (index >= 0) {
-            ui->mac_alias_dropbox->setCurrentIndex(index);
-        } else {
-            ui->mac_alias_dropbox->setCurrentIndex(0);
-        }
-    }
-}
-
-/* 
- * Инициализирует глобальные горячие клавиши приложения и связывает их с соответствующими слотами.
  */
 void MacChangerWidget::initShortcuts() {
     // Ctrl+Q - Полное закрытие программы
@@ -515,7 +302,7 @@ void MacChangerWidget::handleCtrlEnter() {
     
     if (currentTab == 0) {
         if (ui->mac_apply_btn->isEnabled()) {
-            applyMacChange();
+            m_macTabController->applyMacChange();
         }
     } 
     else if (currentTab == 1) {
@@ -534,18 +321,6 @@ void MacChangerWidget::handleCtrlEnter() {
  * Парсит текстовый ответ, отсекает локальную петлю/лупбак (loopback, lo) и наполняет выпадающий список dropbox. 
  * В конце выставляет интерфейс по умолчанию из файла конфигурации.
  */
-void MacChangerWidget::loadSystemInterfaces() {
-    m_pendingInterfaceSelection = ui->mac_iface_dropbox->currentText();
-    ui->mac_reload_ifaces_btn->setEnabled(false);
-    ui->mac_status_lbl->setText("Status: Reading network interfaces...");
-    m_interfaceService->refreshInterfaces();
-}
-
-
-/* 
- * Сбрасывает текущий объект настроек в ОЗУ, заново перечитывает файл конфигурации с диска, 
- * обновляет элементы GUI и выводит информационное окно об успешном завершении операции.
- */
 void MacChangerWidget::reloadConfigAction() {
     QString error;
     if (!m_configStore->reload(&error)) {
@@ -556,8 +331,7 @@ void MacChangerWidget::reloadConfigAction() {
         return;
     }
 
-    loadConfig();
-    updateProfileMac(ui->mac_alias_dropbox->currentText());
+    m_macTabController->reloadAliases();
     QMessageBox::information(
         this,
         "Success",
@@ -655,351 +429,6 @@ void MacChangerWidget::importConfigAction() {
  * Программно создает модальное диалоговое окно со стилизованным текстовым полем
  * и выводит подробную системную информацию об интерфейсе.
  */
-void MacChangerWidget::showInterfaceInfo() {
-    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
-    if (interface.isEmpty() || !m_interfaceService) {
-        return;
-    }
-
-    m_showInterfaceDetails = true;
-    ui->mac_iface_info_btn->setEnabled(false);
-    m_interfaceService->inspect(interface);
-}
-
-
-/* 
- * Срабатывает при смене профиля в выпадающем списке. Если выбран ручной ввод, 
- * показывает текстовое поле QLineEdit. Если выбран готовый профиль, поле ввода скрывается, 
- * а в лейбл выводится MAC-адрес алиаса. В случае битого адреса в конфиге лейбл подсвечивается красным.
- */
-void MacChangerWidget::updateProfileMac(const QString &profileName) {
-    if (profileName.isEmpty()) {
-        return;
-    }
-
-    if (profileName == "[Enter Custom]") {
-        ui->mac_alias_address_lbl->hide();
-        ui->info_mac_alias_address_lbl->setText("Enter custom address:");
-        ui->mac_address_entry->show();
-        ui->mac_random_btn->show();
-        ui->mac_save_btn->show();
-
-        const bool isValid = ui->mac_address_entry->hasAcceptableInput();
-        ui->mac_apply_btn->setEnabled(isValid);
-        ui->mac_save_btn->setEnabled(isValid);
-        return;
-    }
-
-    const int selectedIndex = ui->mac_alias_dropbox->currentIndex();
-    if (selectedIndex < 0) {
-        const int exactMatch = ui->mac_alias_dropbox->findText(
-            profileName, Qt::MatchFixedString);
-        if (exactMatch >= 0) {
-            ui->mac_alias_dropbox->setCurrentIndex(exactMatch);
-            return;
-        }
-
-        ui->mac_alias_address_lbl->hide();
-        ui->info_mac_alias_address_lbl->setText("Search and select an alias:");
-        ui->mac_address_entry->hide();
-        ui->mac_random_btn->hide();
-        ui->mac_save_btn->hide();
-        ui->mac_apply_btn->setEnabled(false);
-        return;
-    }
-
-    ui->mac_address_entry->hide();
-    ui->mac_random_btn->hide();
-    ui->mac_save_btn->hide();
-    ui->mac_alias_address_lbl->show();
-    ui->info_mac_alias_address_lbl->setText("Alias MAC:");
-    ui->mac_address_entry->setStyleSheet("");
-
-    const QString mac = m_configStore->aliases()
-        ? m_configStore->aliases()->macForAlias(profileName)
-        : QString();
-    ui->mac_alias_address_lbl->setText(mac.isEmpty() ? "Not Found" : mac);
-
-    const bool isConfigMacValid = AliasRepository::isValidMac(mac);
-    ui->mac_apply_btn->setEnabled(isConfigMacValid);
-    ui->mac_alias_address_lbl->setProperty("error", !isConfigMacValid);
-
-    ui->mac_alias_address_lbl->style()->unpolish(ui->mac_alias_address_lbl);
-    ui->mac_alias_address_lbl->style()->polish(ui->mac_alias_address_lbl);
-}
-
-
-/* 
- * Запускает команду 'ip link show' для конкретного сетевого интерфейса ОС Linux. 
- * С помощью регулярного выражения находит строку 'ether' и вычленяет из нее 
- * текущий установленный физический MAC-адрес оборудования для вывода на экран.
- */
-void MacChangerWidget::updateCurrentMac(const QString &interface) {
-    if (!m_interfaceService || interface.trimmed().isEmpty()) {
-        ui->mac_current_lbl->setText("—");
-        ui->mac_permaddr_lbl->setText("—");
-        ui->mac_altname_lbl->setText("—");
-        return;
-    }
-
-    m_showInterfaceDetails = false;
-    ui->mac_iface_info_btn->setEnabled(true);
-    ui->mac_current_lbl->setText("Reading...");
-    ui->mac_permaddr_lbl->setText("—");
-    ui->mac_altname_lbl->setText("—");
-    m_interfaceService->inspect(interface);
-}
-
-
-/*
- * Resolves the configured default MAC by current or alternative interface name.
- * If no default exists, offers the permanent hardware address as a confirmed fallback.
- */
-void MacChangerWidget::setNativeMac() {
-    const QString currentDev = ui->mac_iface_dropbox->currentText().trimmed();
-    if (currentDev.isEmpty()) {
-        return;
-    }
-
-    AliasRepository *aliases = m_configStore->aliases();
-    if (!aliases) {
-        QMessageBox::warning(this, "No alias storage", "The alias configuration is unavailable.");
-        return;
-    }
-
-    const InterfaceDetails details = m_interfaceService
-        ? m_interfaceService->detailsFor(currentDev)
-        : InterfaceDetails{};
-
-    // Prefer a stable alternative name over the host-specific current name.
-    QStringList identifiers = details.alternativeNames;
-    if (!identifiers.contains(currentDev)) {
-        identifiers.append(currentDev);
-    }
-
-    QString selectedAlias;
-    for (const QString &identifier : identifiers) {
-        const QString candidateAlias = QStringLiteral("default_") + identifier;
-        const QString existingAliasMac = aliases->macForAlias(candidateAlias);
-        if (AliasRepository::isValidMac(existingAliasMac)) {
-            selectedAlias = candidateAlias;
-            break;
-        }
-
-        // Support [DEFAULTS] <interface-or-altname> = <MAC> as well.
-        const QString configuredMac =
-            m_configStore->settings()
-                ->value(QStringLiteral("DEFAULTS/") + identifier)
-                .toString()
-                .trimmed()
-                .toUpper();
-        if (!AliasRepository::isValidMac(configuredMac)) {
-            continue;
-        }
-
-        if (existingAliasMac.compare(configuredMac, Qt::CaseInsensitive) != 0) {
-            QString error;
-            const QString oldName = existingAliasMac.isEmpty() ? QString() : candidateAlias;
-            if (!aliases->upsert(
-                    oldName, candidateAlias, configuredMac, &error)) {
-                QMessageBox::warning(this, "Could not save default alias", error);
-                return;
-            }
-        }
-
-        selectedAlias = candidateAlias;
-        break;
-    }
-
-    // With no configured default, offer the permanent hardware address as a fallback.
-    if (selectedAlias.isEmpty()) {
-        if (!AliasRepository::isValidMac(details.permanentMac)) {
-            QMessageBox::information(
-                this,
-                "No default address",
-                QString("No default MAC is configured for %1, and the system did not report a usable permaddr.")
-                    .arg(currentDev.toHtmlEscaped()));
-            return;
-        }
-
-        const QString stableIdentifier = details.alternativeNames.isEmpty()
-            ? currentDev
-            : details.alternativeNames.first();
-        const QString fallbackAlias = QStringLiteral("default_") + stableIdentifier;
-        const QString existingMac = aliases->macForAlias(fallbackAlias);
-
-        const QMessageBox::StandardButton reply = QMessageBox::question(
-            this,
-            "Use permanent MAC as default",
-            QString(
-                "No default MAC is configured for interface <b>%1</b> "
-                "(or its alternative names).\n\n"
-                "Use its permanent address <b>%2</b> as the default and save "
-                "the profile <b>%3</b>?")
-                .arg(currentDev.toHtmlEscaped(),
-                     details.permanentMac.toHtmlEscaped(),
-                     fallbackAlias.toHtmlEscaped()),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No);
-        if (reply != QMessageBox::Yes) {
-            return;
-        }
-
-        QString error;
-        const QString oldName = existingMac.isEmpty() ? QString() : fallbackAlias;
-        if (!aliases->upsert(
-                oldName, fallbackAlias, details.permanentMac, &error)) {
-            QMessageBox::warning(this, "Could not save default alias", error);
-            return;
-        }
-
-        selectedAlias = fallbackAlias;
-    }
-
-    loadConfig();
-    const int index = ui->mac_alias_dropbox->findText(selectedAlias, Qt::MatchFixedString);
-    if (index >= 0) {
-        ui->mac_alias_dropbox->setCurrentIndex(index);
-    } else {
-        QMessageBox::warning(
-            this,
-            "Default profile unavailable",
-            QString("The default profile '%1' was saved but could not be selected.")
-                .arg(selectedAlias.toHtmlEscaped()));
-    }
-}
-
-/* 
- * Алгоритм генерации валидного случайного MAC-адреса.
- * Первый байт выбирается из пула чётных (Unicast) и локально администрируемых (Locally Administered),
- * остальные 5 байт генерируются абсолютно случайно.
- */
-QString MacChangerWidget::generateRandomMac() {
-    static const uint8_t validFirstBytes[] = { 0x02, 0x06, 0x0A, 0x0E, 0x12, 0x16, 0x1A, 0x1E };
-    int idx = QRandomGenerator::global()->bounded(0, 8);
-    
-    QStringList macParts;
-    macParts.append(QString("%1").arg(validFirstBytes[idx], 2, 16, QChar('0')).toUpper());
-    
-    for (int i = 0; i < 5; ++i) {
-        int byte = QRandomGenerator::global()->bounded(0, 256);
-        macParts.append(QString("%1").arg(byte, 2, 16, QChar('0')).toUpper());
-    }
-    
-    return macParts.join(":");
-}
-
-/* Слот для кнопки Rand. Генерирует адрес и вставляет в строку */
-void MacChangerWidget::handleRandomMac() {
-    QString randomMac = generateRandomMac();
-    ui->mac_address_entry->setText(randomMac);
-}
-
-/* Слот для кнопки Save. Запрашивает имя и сохраняет профиль в ini файл */
-void MacChangerWidget::handleSaveProfile() {
-    const QString currentMacToSave =
-        ui->mac_address_entry->text().trimmed().toUpper();
-
-    if (!AliasRepository::isValidMac(currentMacToSave)) {
-        QMessageBox::warning(this, "Error", "Cannot save an invalid MAC address.");
-        return;
-    }
-
-    bool ok = false;
-    const QString profileName = QInputDialog::getText(
-        this,
-        "Save Profile",
-        "Enter a name for this MAC profile:",
-        QLineEdit::Normal,
-        QString(),
-        &ok);
-    if (!ok || profileName.trimmed().isEmpty()) {
-        return;
-    }
-
-    const QString diskKey = AliasRepository::normalizeName(profileName);
-    QString error;
-    if (!m_configStore->aliases() ||
-        !m_configStore->aliases()->upsert({}, diskKey, currentMacToSave, &error)) {
-        QMessageBox::warning(this, "Could not save alias", error);
-        return;
-    }
-
-    loadConfig();
-    const int newIndex = ui->mac_alias_dropbox->findText(diskKey, Qt::MatchFixedString);
-    if (newIndex >= 0) {
-        ui->mac_alias_dropbox->setCurrentIndex(newIndex);
-    }
-
-    QMessageBox::information(
-        this,
-        "Success",
-        QString("Profile '%1' saved successfully!").arg(diskKey));
-}
-
-
-/* 
- * Запрашивает подтверждение операции у пользователя. Формирует последовательный bash-скрипт 
- * смены адреса (ip link set down -> set address -> set up) и отправляет его на выполнение 
- * в системный интерпретатор с повышением привилегий через утилиту pkexec.
- */
-void MacChangerWidget::applyMacChange() {
-    if (!m_macAddressService || m_macAddressService->isBusy()) {
-        return;
-    }
-
-    const QString interface = ui->mac_iface_dropbox->currentText().trimmed();
-    const QString profile = ui->mac_alias_dropbox->currentText();
-    if (interface.isEmpty() || profile.isEmpty()) {
-        return;
-    }
-
-    const QString mac = profile == "[Enter Custom]"
-        ? ui->mac_address_entry->text().trimmed().toUpper()
-        : (m_configStore->aliases()
-            ? m_configStore->aliases()->macForAlias(profile)
-            : QString());
-
-    if (!MacAddressService::isValidMac(mac)) {
-        QMessageBox::warning(
-            this,
-            "Invalid MAC address",
-            "The selected profile does not contain a valid MAC address.");
-        return;
-    }
-
-    const QMessageBox::StandardButton reply = QMessageBox::question(
-        this,
-        "Confirmation",
-        QString("Change the MAC address to <b>%1</b> on interface <b>%2</b>?")
-            .arg(mac.toHtmlEscaped(), interface.toHtmlEscaped()),
-        QMessageBox::Yes | QMessageBox::No);
-    if (reply != QMessageBox::Yes) {
-        return;
-    }
-
-    ui->mac_apply_btn->setEnabled(false);
-    ui->mac_status_lbl->setText("Status: Requesting root privileges via PolicyKit...");
-    ui->mac_status_lbl->setProperty("state", "default");
-    ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-    ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-
-    QString error;
-    if (!m_macAddressService->apply(interface, mac, &error)) {
-        ui->mac_apply_btn->setEnabled(true);
-        ui->mac_status_lbl->setText(QString("Status Error: %1").arg(error));
-        ui->mac_status_lbl->setProperty("state", "danger");
-        ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-        ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
-        QMessageBox::warning(this, "Could not start MAC address change", error);
-    }
-}
-
-/* 
- * Динамически создает новый изолированный экземпляр виджета PingTab в куче, 
- * рассчитывает для него красивый заголовок по типу '№1' и добавляет в контейнер. 
- * Также подключает лямбда-перехватчик для динамического добавления статуса [Active] к заголовку.
- */
 void MacChangerWidget::createNewPingTab() {
     PingTab *newPingTab = new PingTab(m_configStore->logsDirectory(), this); 
     
@@ -1053,29 +482,7 @@ void MacChangerWidget::applyScannerSelection(
     const QString &deviceName)
 {
     ui->main_tabs->setCurrentIndex(0);
-
-    const int aliasIndex =
-        ui->mac_alias_dropbox->findText(deviceName, Qt::MatchFixedString);
-    if (!deviceName.isEmpty() && aliasIndex >= 0) {
-        ui->mac_alias_dropbox->setCurrentIndex(aliasIndex);
-    } else {
-        const int customIndex =
-            ui->mac_alias_dropbox->findText("[Enter Custom]", Qt::MatchFixedString);
-        if (customIndex >= 0) {
-            ui->mac_alias_dropbox->setCurrentIndex(customIndex);
-        }
-        ui->mac_address_entry->setText(macAddress);
-    }
-
-    const bool isValid = ui->mac_address_entry->hasAcceptableInput();
-    ui->mac_apply_btn->setEnabled(
-        isValid || ui->mac_alias_dropbox->currentText() != "[Enter Custom]");
-    ui->mac_status_lbl->setText(
-        QString("Status: Target configuration loaded from scanner tab (%1)")
-            .arg(macAddress));
-    ui->mac_status_lbl->setProperty("state", "default");
-    ui->mac_status_lbl->style()->unpolish(ui->mac_status_lbl);
-    ui->mac_status_lbl->style()->polish(ui->mac_status_lbl);
+    m_macTabController->selectFromScanner(macAddress, deviceName);
 }
 
 void MacChangerWidget::onAutostartToggled(bool checked) {

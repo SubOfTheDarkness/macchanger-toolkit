@@ -35,6 +35,8 @@ add_executable(macchanger-toolkit
     src/mac/mac_address_service.h
     src/mac/mac_address_service.cpp
     src/main.cpp
+    src/mac_tab_controller.h
+    src/mac_tab_controller.cpp
     src/macchanger_widget.h
     src/macchanger_widget.cpp
     src/macchanger_widget.ui
