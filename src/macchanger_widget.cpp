@@ -18,7 +18,6 @@
 #include <QProcess>
 #include <QFile>
 #include <QSystemTrayIcon>
-#include <QMap>
 #include <QCompleter>
 #include <QStyle>
 #include <QMenu>

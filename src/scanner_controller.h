@@ -5,6 +5,7 @@
 #include "scan_worker.h"
 
 class AliasRepository;
+struct CommandResult;
 class NeighborCacheService;
 class QComboBox;
 class QLabel;

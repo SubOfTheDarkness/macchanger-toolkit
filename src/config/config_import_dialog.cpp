@@ -2,7 +2,6 @@
 
 #include <QBrush>
 #include <QColor>
-#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>

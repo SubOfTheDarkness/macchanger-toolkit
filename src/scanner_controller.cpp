@@ -3,10 +3,12 @@
 #include "alias_repository.h"
 #include "network/neighbor_cache_service.h"
 
+#include <QAbstractItemView>
 #include <QBrush>
 #include <QColor>
 #include <QComboBox>
 #include <QLabel>
+#include <QMap>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>

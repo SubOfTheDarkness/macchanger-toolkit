@@ -2,6 +2,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QMap>
+#include <QStringList>
+#include <QVariant>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QSettings>
