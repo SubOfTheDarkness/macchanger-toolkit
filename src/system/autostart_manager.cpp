@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QStringConverter>
 #include <QTextStream>
@@ -48,7 +49,8 @@ QString AutostartManager::readExecLine(const QString &filePath)
 
 bool AutostartManager::isEnabled()
 {
-    return QFile::exists(desktopFilePath());
+    const QString filePath = desktopFilePath();
+    return QFile::exists(filePath) && readExecLine(filePath) == currentExecLine();
 }
 
 AutostartResult AutostartManager::setEnabled(bool enabled,
@@ -77,10 +79,12 @@ AutostartResult AutostartManager::setEnabled(bool enabled,
             return result;
         }
 
-        QFile file(filePath);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        QSaveFile file(filePath);
+        file.setDirectWriteFallback(false);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
             result.errorMessage =
-                QStringLiteral("Could not write the autostart desktop entry.");
+                QStringLiteral("Could not write the autostart desktop entry: %1")
+                    .arg(file.errorString());
             return result;
         }
 
@@ -97,11 +101,18 @@ AutostartResult AutostartManager::setEnabled(bool enabled,
         output << "X-GNOME-Autostart-Phase=Application\n";
         output << "X-KDE-autostart-phase=2\n";
         output.flush();
-        file.close();
 
-        if (file.error() != QFile::NoError) {
+        if (output.status() != QTextStream::Ok) {
+            file.cancelWriting();
             result.errorMessage =
                 QStringLiteral("The autostart desktop entry could not be written completely.");
+            return result;
+        }
+
+        if (!file.commit()) {
+            result.errorMessage =
+                QStringLiteral("Could not atomically save the autostart desktop entry: %1")
+                    .arg(file.errorString());
             return result;
         }
 

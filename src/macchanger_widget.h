@@ -50,6 +50,5 @@ private:
     void initTray();
     void initConnections();
     void initShortcuts();
-    void reloadConfigAction();
     void applyScannerSelection(const QString &macAddress, const QString &deviceName);
 };

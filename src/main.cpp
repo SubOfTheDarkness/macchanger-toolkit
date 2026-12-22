@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QString>
 #include <QCommandLineParser>
 #include <QSystemTrayIcon>
 #include "macchanger_widget.h"
@@ -7,7 +8,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     
     QApplication::setApplicationName("MacChanger");
-    QApplication::setApplicationVersion("1.0.4");
+    QApplication::setApplicationVersion(QStringLiteral(MACCHANGER_TOOLKIT_VERSION));
 
     QApplication::setQuitOnLastWindowClosed(false); 
     

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(macchanger-toolkit VERSION 1.0 LANGUAGES CXX)
+project(macchanger-toolkit VERSION 1.0.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,6 +74,10 @@ target_link_libraries(macchanger-toolkit PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
 
 target_include_directories(macchanger-toolkit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+target_compile_definitions(macchanger-toolkit PRIVATE
+    MACCHANGER_TOOLKIT_VERSION=\"${PROJECT_VERSION}\"
+)
+
 install(TARGETS macchanger-toolkit DESTINATION bin)
 
 install(FILES config/macchanger.desktop DESTINATION share/applications)
@@ -81,7 +85,7 @@ install(FILES config/macchanger.desktop DESTINATION share/applications)
 install(FILES resources/icon.png DESTINATION share/pixmaps RENAME macchanger-toolkit.png)
 
 set(CPACK_PACKAGE_NAME "macchanger-toolkit")
-set(CPACK_PACKAGE_VERSION "1.0.4")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_RELEASE "1")
 set(CPACK_PACKAGE_CONTACT "SubOfTheDarkness <204970490+SubOfTheDarkness@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Linux MAC address manager and local network diagnostics toolkit")
