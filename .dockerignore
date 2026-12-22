@@ -1,0 +1,13 @@
+.git
+.github
+build
+build-*
+dist
+pkg
+.cache
+.vscode
+.clangd
+*.tar.zst
+*.AppImage
+*.deb
+*.rpm

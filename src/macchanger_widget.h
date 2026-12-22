@@ -1,14 +1,16 @@
 #pragma once
 
 #include <QWidget>
-#include <QLabel>
-#include <QSettings>
-#include <QRegularExpression>
-#include <QSystemTrayIcon>
-#include <QTimer>
-#include <QMap>
-#include <qobject.h>
-#include "scan_worker.h"
+#include <QString>
+
+class QLabel;
+class QSystemTrayIcon;
+class ConfigStore;
+class ScannerController;
+class MacTabController;
+class SettingsController;
+class PingTabsController;
+class ConfigBackupController;
 
 namespace Ui {
     class macchanger_widget;
@@ -30,64 +32,23 @@ private slots:
     void handleCtrlShiftR();
     void handleCtrlShiftW();
     void handleCtrlEnter();
-    void onAutostartToggled(bool checked);
-    void showAboutDialog();
-    void showHelpDialog();
-    void handleRandomMac();
-    void handleSaveProfile();
-    void loadSystemInterfaces();
-
-    void collectNetworkLossAlert(const QString &host, const QString &error);
-    void sendCentralizedNotification();
-    void unlockNotificationSpamProtection();
-
-    void startNetworkScan();
-    void onScanFinished(const QVector<DiscoveredDevice> &devices);
-    void saveSelectedAlias();
-    void changeMacFromScanner();
-
-    void openConfigAction();
-    void exportConfigAction();
-    void importConfigAction();
-
-    void openLogsDirAction();
-    void deleteOldLogsAction();
 
 private:
     Ui::macchanger_widget *ui;
     QLabel *statusBarLabel;
 
-    QString externalConfigPath;
-    QString sectionName; 
-    QSettings *settings;
+    ConfigStore *m_configStore = nullptr;
+    ScannerController *m_scannerController = nullptr;
+    MacTabController *m_macTabController = nullptr;
+    SettingsController *m_settingsController = nullptr;
+    ConfigBackupController *m_configBackupController = nullptr;
+    PingTabsController *m_pingTabsController = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
-    QTimer *m_centralNotifyTimer;
-    QTimer *m_centralSpamLockTimer;
-    QMap<QString, QString> m_alertCache;
-    bool m_isCentralNotifyLocked;
 
-    ScanWorker *m_scanWorker = nullptr;
-
-    QString pingLogsPath;
-
-    inline static const QRegularExpression macRegex{"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"};
-
-    QString generateRandomMac();
-    void createNewPingTab();
-    void closePingTab(int index);
-    void initPaths();
     void initTray();
     void initConnections();
     void initShortcuts();
-    void loadConfig();
-    void updateProfileMac(const QString &profileName);
-    void updateCurrentMac(const QString &interface);
-    void showInterfaceInfo();
-    void reloadConfigAction();
-    void setNativeMac();
-    void applyMacChange();
-    void setAutoStart(bool enable);
-    bool isAutoStartEnabled();
+    void applyScannerSelection(const QString &macAddress, const QString &deviceName);
 };

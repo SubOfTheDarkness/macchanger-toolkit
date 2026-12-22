@@ -85,6 +85,16 @@ QLabel#ping_status_lbl[state=&quot;danger&quot;] {
       <widget class="QLineEdit" name="ping_ip_entry"/>
      </item>
      <item>
+      <widget class="QPushButton" name="ping_gateway_btn">
+       <property name="toolTip">
+        <string>Use the system default IPv4 gateway</string>
+       </property>
+       <property name="text">
+        <string>Gateway</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <layout class="QVBoxLayout" name="ping_masc_btns_layout">
        <item>
         <widget class="QPushButton" name="ping_masc_increase_btn">
@@ -332,6 +342,22 @@ border-radius: 4px;
        </property>
        <property name="text">
         <string>Open Logger</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="ping_help_btn">
+       <property name="maximumSize">
+        <size>
+         <width>100</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>Open ping monitoring help</string>
+       </property>
+       <property name="text">
+        <string>Help</string>
        </property>
       </widget>
      </item>

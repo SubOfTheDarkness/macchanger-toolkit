@@ -42,7 +42,7 @@ QPushButton#ping_logger_open_file_btn:pressed {
     background-color: #111111;
 }
 
-QListWidget#ping_logger_list {
+QListView#ping_logger_list {
     background-color: #111111;
     border: 1px solid #222222;
     border-radius: 4px;
@@ -52,36 +52,36 @@ QListWidget#ping_logger_list {
     color: #ffffff;
 }
 
-QListWidget#ping_logger_list::item {
+QListView#ping_logger_list::item {
     border-bottom: 1px solid #1a1a1a;
     padding: 4px 2px;
 }
-QListWidget#ping_logger_list::item:hover {
+QListView#ping_logger_list::item:hover {
     background-color: #1a1a1a;
     border-radius: 2px;
 }
-QListWidget#ping_logger_list::item:selected {
+QListView#ping_logger_list::item:selected {
     background-color: #222222;
     color: #00C3FF;
     border-radius: 2px;
 }
 
-QListWidget#ping_logger_list QScrollBar:vertical {
+QListView#ping_logger_list QScrollBar:vertical {
     border: none;
     background: #111111;
     width: 8px;
     margin: 0px;
 }
-QListWidget#ping_logger_list QScrollBar::handle:vertical {
+QListView#ping_logger_list QScrollBar::handle:vertical {
     background: #333333;
     min-height: 20px;
     border-radius: 4px;
 }
-QListWidget#ping_logger_list QScrollBar::handle:vertical:hover {
+QListView#ping_logger_list QScrollBar::handle:vertical:hover {
     background: #00C3FF;
 }
-QListWidget#ping_logger_list QScrollBar::add-line:vertical, 
-QListWidget#ping_logger_list QScrollBar::sub-line:vertical {
+QListView#ping_logger_list QScrollBar::add-line:vertical, 
+QListView#ping_logger_list QScrollBar::sub-line:vertical {
     border: none;
     background: none;
 }
@@ -120,7 +120,7 @@ QListWidget#ping_logger_list QScrollBar::sub-line:vertical {
     </layout>
    </item>
    <item>
-    <widget class="QListWidget" name="ping_logger_list"/>
+    <widget class="QListView" name="ping_logger_list"/>
    </item>
   </layout>
  </widget>

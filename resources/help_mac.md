@@ -1,17 +1,37 @@
-# [01] MAC INTERFACE SPOOFER KERNEL LOGIC
+# [01] MAC ADDRESS MANAGEMENT
 
-The spoofer manipulates the Linux kernel network stack using privileged bash commands executed via `pkexec`.
+The MAC changer operates on Linux network interfaces through iproute2 and PolicyKit.
 
-### 1. Kernel Link State Cycle
-* **Link Down:** `ip link set dev [iface] down`
-  Flushes routing descriptors and tears down virtual `IFF_UP` flags. Disconnects the device from layer-2 broadcasts.
-* **Hardware Registration:** `ip link set dev [iface] address [mac]`
-  Writes the 48-bit hardware address directly into the kernel's virtual `net_device` configuration structure.
-* **Link Up:** `ip link set dev [iface] up`
-  Re-initializes queuing disciplines (`qdisc`), clears socket buffers, and broadcasts a fresh DHCP discovery loop.
+## Applying a MAC address
 
-### 2. Random Address Bitmask Allocation
-The random generator strictly configures the first octet using bitmasks `0x02`, `0x06`, `0x0A`, `0x0E`:
-* **U/L Bit (Universal/Local):** Forced to 1 (Flags address as Locally Administered).
-* **I/G Bit (Individual/Group):** Forced to 0 (Flags address as Unicast).
-* **Result:** Prevents enterprise switches and routers from dropping spoofed frames.
+1. Select the network interface.
+2. Select a saved alias or choose [Enter Custom].
+3. Enter a MAC address or generate a random locally administered unicast address.
+4. Confirm the change and authenticate through the PolicyKit prompt.
+
+The operation runs asynchronously, so the main window remains responsive. It performs the following sequence:
+
+1. Bring the interface down.
+2. Set the new MAC address.
+3. Bring the interface back up.
+
+The privileged operation has a timeout and reports command output when it fails. If setting the address fails after the interface was brought down, the script still attempts to bring the interface back up.
+
+## Aliases
+
+Use **Edit aliases** to add, rename, edit or remove saved MAC aliases. The profile selector supports case-insensitive substring search. The scanner can also register a new alias or rename the alias associated with a discovered device.
+
+Aliases are stored in ~/.config/macchanger/address_aliases.ini.
+
+## Interface details
+
+The interface panel displays:
+- **Current MAC** — the active link-layer address.
+- **Permanent MAC (permaddr)** — shown only when the kernel/driver exposes it.
+- **Alternative names (altname)** — additional Linux interface names assigned to the link.
+
+A missing permanent address does not necessarily indicate an error; some drivers and virtual interfaces do not provide one.
+
+## Random MAC addresses
+
+Generated addresses are locally administered and unicast. The first octet is chosen so that the local-administration bit is set and the multicast bit is clear.

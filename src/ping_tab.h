@@ -1,10 +1,11 @@
 #pragma once
 
 #include <QWidget>
-#include <QProcess>
-#include <QTimer>
-#include <QRegularExpression>
-#include <QFile>
+#include <QString>
+
+class CommandTask;
+class PingLogModel;
+class PingSession;
 
 namespace Ui {
     class ping_tab;
@@ -15,12 +16,13 @@ class PingTab : public QWidget {
 
 public:
     explicit PingTab(const QString &logsDirectory, QWidget *parent = nullptr);
-    ~PingTab();
+    ~PingTab() override;
 
     QString targetHost() const;
     QString currentLogFileName() const;
     QString absoluteLogFilePath() const;
     bool isPingRunning() const;
+    PingLogModel *loggerModel() const;
 
 signals:
     void statusChanged(bool isRunning);
@@ -34,33 +36,15 @@ signals:
 
 private slots:
     void togglePing();
-    void readPingOutput();
     void onOctetChanged(int val);
-    void checkNetworkLossTimeout();
     void clearCurrentLog();
 
 private:
     Ui::ping_tab *ui;
-    QProcess *pingProcess;
-    bool m_userStopped;
+    PingSession *m_session = nullptr;
+    CommandTask *m_gatewayTask = nullptr;
 
-    int m_sentPackets;
-    int m_lostPackets;
-    double m_totalRtt;
-
-    QTimer *m_lossTimeoutTimer;
-    bool m_wasConnected;
-    QString m_lastErrorType;
-
-    QString m_currentActiveHost;
-    
-    QString m_logsDir;
-    QFile m_logFile;
-    bool m_isConnectionLost;
-    void writeToLog(const QString &category, const QString &message);
-
-    QString formatRttValue(double rttMs);
-    void autoDetectSystemGateway();
-    void parsePingLine(const QString &line);
+    void autoDetectSystemGateway(bool overwriteCurrent = false);
     void setCurrentPingDanger(bool isDanger);
+    QString formatRttValue(double rttMs);
 };

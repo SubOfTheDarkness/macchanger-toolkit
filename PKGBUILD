@@ -1,10 +1,10 @@
 # Maintainer: SubOfTheDarkness <204970490+SubOfTheDarkness@users.noreply.github.com>
 pkgname=macchanger-toolkit
-pkgver=1.0.4
+pkgver="$(tr -d '[:space:]' < "$startdir/VERSION")"
 pkgrel=1
-pkgdesc="Fast MAC address changer and network ping toolkit (Qt6/CMake)"
+pkgdesc="Linux MAC address manager and network diagnostics toolkit (Qt6/CMake)"
 arch=('x86_64')
-url="https://github.com/SubOfTheDarkness/macchanger_iplink_qt"
+url="https://github.com/SubOfTheDarkness/macchanger-toolkit"
 license=('GPL-3.0-or-later')
 depends=('qt6-base' 'iproute2' 'iputils' 'polkit')
 makedepends=('cmake')
