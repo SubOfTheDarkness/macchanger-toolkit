@@ -37,6 +37,8 @@ add_executable(macchanger-toolkit
     src/main.cpp
     src/mac_tab_controller.h
     src/mac_tab_controller.cpp
+    src/settings_controller.h
+    src/settings_controller.cpp
     src/macchanger_widget.h
     src/macchanger_widget.cpp
     src/macchanger_widget.ui

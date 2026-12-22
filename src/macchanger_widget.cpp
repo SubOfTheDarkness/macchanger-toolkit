@@ -1,30 +1,22 @@
 #include "macchanger_widget.h"
 #include "ui_macchanger_widget.h"
-#include "terminal_about_dialog.h"
-#include "terminal_help_dialog.h"
 #include "ping_tab.h"
 #include "config/config_store.h"
 #include "mac_tab_controller.h"
 #include "config/config_backup_service.h"
 #include "config/config_import_dialog.h"
-#include "system/autostart_manager.h"
 #include "system/notification_service.h"
 #include <QMessageBox>
 #include <QProcess>
-#include <QFile>
 #include <QSystemTrayIcon>
 #include <QMenu>
 #include <QCloseEvent>
-#include <QFileInfo>
 #include <QDir>
 #include <QCoreApplication>
 #include <QPushButton>
 #include <QShortcut>
 #include <QKeySequence>
 #include <QFileDialog>
-#include <QDesktopServices>
-#include <QUrl>
-#include <QSet>
 
 /* 
  * Конструктор главного окна. Инициализирует разметку UI, устанавливает маску ввода MAC,
@@ -78,6 +70,16 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     connect(m_scannerController, &ScannerController::macChangeRequested,
             this, &MacChangerWidget::applyScannerSelection);
 
+    m_settingsController = new SettingsController(
+        this,
+        m_configStore,
+        ui->sett_autostart_switch,
+        ui->sett_about_btn,
+        ui->sett_help_btn,
+        ui->sett_ping_logs_folder_btn,
+        ui->sett_ping_logs_delete_btn,
+        ui->subtabs_ping);
+
     if (m_hasTraySupport) {
         initTray();
     }
@@ -105,10 +107,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     );
     
     ui->verticalLayout->addWidget(statusBarLabel);
-
-    ui->sett_autostart_switch->blockSignals(true);
-    ui->sett_autostart_switch->setChecked(AutostartManager::isEnabled());
-    ui->sett_autostart_switch->blockSignals(false);
 
     setWindowTitle(QString("%1 Toolkit").arg(QCoreApplication::applicationName()));
 
@@ -202,12 +200,7 @@ void MacChangerWidget::initConnections() {
 
     connect(ui->ping_add_tab_btn, &QPushButton::clicked, this, &MacChangerWidget::createNewPingTab);
 
-    connect(ui->sett_autostart_switch, &QCheckBox::toggled, this, &MacChangerWidget::onAutostartToggled);
 
-    connect(ui->sett_about_btn, &QPushButton::clicked, this, &MacChangerWidget::showAboutDialog);
-    connect(ui->sett_help_btn, &QPushButton::clicked, this, &MacChangerWidget::showHelpDialog);
-    connect(ui->sett_ping_logs_folder_btn, &QPushButton::clicked, this, &MacChangerWidget::openLogsDirAction);
-    connect(ui->sett_ping_logs_delete_btn, &QPushButton::clicked, this, &MacChangerWidget::deleteOldLogsAction); 
 
 
 
@@ -316,10 +309,8 @@ void MacChangerWidget::handleCtrlEnter() {
     }
 }
 
-/* 
- * Вызывает системную утилиту 'ip -o link show' для сканирования сетевых интерфейсов Linux. 
- * Парсит текстовый ответ, отсекает локальную петлю/лупбак (loopback, lo) и наполняет выпадающий список dropbox. 
- * В конце выставляет интерфейс по умолчанию из файла конфигурации.
+/*
+ * Reloads the user configuration and refreshes the alias selector.
  */
 void MacChangerWidget::reloadConfigAction() {
     QString error;
@@ -425,9 +416,7 @@ void MacChangerWidget::importConfigAction() {
 }
 
 /*
- * Считывает имя выбранной сетевой карты и запускает процесс 'ip addr show'.
- * Программно создает модальное диалоговое окно со стилизованным текстовым полем
- * и выводит подробную системную информацию об интерфейсе.
+ * Creates a new independent ping tab and wires its status notifications.
  */
 void MacChangerWidget::createNewPingTab() {
     PingTab *newPingTab = new PingTab(m_configStore->logsDirectory(), this); 
@@ -485,113 +474,3 @@ void MacChangerWidget::applyScannerSelection(
     m_macTabController->selectFromScanner(macAddress, deviceName);
 }
 
-void MacChangerWidget::onAutostartToggled(bool checked) {
-    AutostartResult result = AutostartManager::setEnabled(checked);
-
-    if (result.requiresConfirmation) {
-        const QString action = checked
-            ? QStringLiteral("replace")
-            : QStringLiteral("remove");
-        const QMessageBox::StandardButton reply = QMessageBox::warning(
-            this,
-            "Alternative App Detected",
-            QString("The existing autostart entry points to another application:\n\n"
-                    "%1\n\nDo you want to %2 this entry?")
-                .arg(result.existingExec.toHtmlEscaped(), action),
-            QMessageBox::Yes | QMessageBox::No);
-
-        if (reply == QMessageBox::Yes) {
-            result = AutostartManager::setEnabled(checked, true);
-        } else {
-            ui->sett_autostart_switch->blockSignals(true);
-            ui->sett_autostart_switch->setChecked(!checked);
-            ui->sett_autostart_switch->blockSignals(false);
-            return;
-        }
-    }
-
-    if (!result.success) {
-        QMessageBox::critical(
-            this,
-            "Autostart Error",
-            result.errorMessage.isEmpty()
-                ? QStringLiteral("The autostart setting could not be updated.")
-                : result.errorMessage);
-
-        ui->sett_autostart_switch->blockSignals(true);
-        ui->sett_autostart_switch->setChecked(!checked);
-        ui->sett_autostart_switch->blockSignals(false);
-    }
-}
-
-/* Переключение автозапуска с проверкой на уже существующий экземпляр в автозапуске(в том же файле, другие не учитываются) и попапом на ошибку */
-
-
-/* Диалог About(лицензия) */
-void MacChangerWidget::showAboutDialog() {
-    TerminalAboutDialog::showAbout(this, "A graphical tool for fast MAC address modification, profile management, and multi-threaded network diagnostics.");
-}
-
-void MacChangerWidget::showHelpDialog(){
-    TerminalHelpDialog::showHelp(this, "Help");
-}
-
-void MacChangerWidget::openLogsDirAction() {
-    QDesktopServices::openUrl(QUrl::fromLocalFile(m_configStore->logsDirectory()));
-}
-
-void MacChangerWidget::deleteOldLogsAction() {
-    QDir logsDir(m_configStore->logsDirectory());
-    if (!logsDir.exists()) {
-        QMessageBox::information(this, "Delete Logs", "Logs folder is already empty or does not exist.");
-        return;
-    }
-
-    QSet<QString> activeLogFiles;
-    for (int i = 0; i < ui->subtabs_ping->count(); ++i) {
-        PingTab *tab = qobject_cast<PingTab*>(ui->subtabs_ping->widget(i));
-        if (tab) {
-            QString activeFile = tab->currentLogFileName();
-            if (!activeFile.isEmpty()) {
-                activeLogFiles.insert(activeFile);
-            }
-        }
-    }
-
-    QMessageBox::StandardButton reply = QMessageBox::question(this, "Confirm Deletion",
-                                "Are you sure you want to delete all historical ping logs?\n"
-                                "Active tab sessions will be fully protected.",
-                                QMessageBox::Yes | QMessageBox::No);
-    
-    if (reply == QMessageBox::No) return;
-
-    QStringList filters;
-    filters << "ping_tab_*.log";
-
-    int deletedCount = 0;
-    int skippedCount = 0;
-
-    QFileInfoList logFiles = logsDir.entryInfoList(filters, QDir::Files);
-    for (const QFileInfo &fileInfo : logFiles) {
-        QString fileName = fileInfo.fileName();
-
-        if (activeLogFiles.contains(fileName)) {
-            skippedCount++;
-            continue;
-        }
-
-        if (QFile::remove(fileInfo.absoluteFilePath())) {
-            deletedCount++;
-        }
-    }
-
-    if (deletedCount == 0 && skippedCount == 0) {
-        QMessageBox::information(this, "Logs Cleaned", "No log files found to delete.");
-    } else {
-        QString statusMessage = QString("Successfully deleted %1 old log file(s).").arg(deletedCount);
-        if (skippedCount > 0) {
-            statusMessage.append(QString("\n%1 active tab session(s) skipped and protected.").arg(skippedCount));
-        }
-        QMessageBox::information(this, "Logs Cleaned", statusMessage);
-    }
-}

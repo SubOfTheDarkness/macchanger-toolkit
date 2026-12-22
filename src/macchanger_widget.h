@@ -8,6 +8,8 @@ class QSystemTrayIcon;
 class NotificationService;
 class ConfigStore;
 class ScannerController;
+class MacTabController;
+class SettingsController;
 
 namespace Ui {
     class macchanger_widget;
@@ -29,17 +31,12 @@ private slots:
     void handleCtrlShiftR();
     void handleCtrlShiftW();
     void handleCtrlEnter();
-    void onAutostartToggled(bool checked);
-    void showAboutDialog();
-    void showHelpDialog();
 
 
     void openConfigAction();
     void exportConfigAction();
     void importConfigAction();
 
-    void openLogsDirAction();
-    void deleteOldLogsAction();
 
 private:
     Ui::macchanger_widget *ui;
@@ -48,6 +45,7 @@ private:
     ConfigStore *m_configStore = nullptr;
     ScannerController *m_scannerController = nullptr;
     MacTabController *m_macTabController = nullptr;
+    SettingsController *m_settingsController = nullptr;
     QSystemTrayIcon *trayIcon;
     bool m_hasTraySupport; 
 
