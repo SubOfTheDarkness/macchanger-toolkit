@@ -5,8 +5,11 @@
 #include "config_backup_controller.h"
 #include "ping_tabs_controller.h"
 #include "mac_tab_controller.h"
-#include <QMessageBox>
 #include <QProcess>
+#include <QAction>
+#include <QIcon>
+#include <QLabel>
+#include <QPushButton>
 #include <QSystemTrayIcon>
 #include <QMenu>
 #include <QCloseEvent>
@@ -25,16 +28,6 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
 {
     ui->setupUi(this);
     m_configStore = new ConfigStore(this);
-
-    m_configBackupController = new ConfigBackupController(
-        this,
-        m_configStore,
-        ui->cfg_reload_btn,
-        ui->cfg_open_btn,
-        ui->cfg_export_btn,
-        ui->cfg_import_btn);
-    connect(m_configBackupController, &ConfigBackupController::configurationReloaded,
-            this, [this]() { m_macTabController->reloadAliases(); });
 
     MacTabWidgets macWidgets;
     macWidgets.interfaceSelector = ui->mac_iface_dropbox;
@@ -55,6 +48,16 @@ MacChangerWidget::MacChangerWidget(bool hasTraySupport, bool startInTray, QWidge
     macWidgets.saveProfileButton = ui->mac_save_btn;
 
     m_macTabController = new MacTabController(this, m_configStore, macWidgets);
+
+    m_configBackupController = new ConfigBackupController(
+        this,
+        m_configStore,
+        ui->cfg_reload_btn,
+        ui->cfg_open_btn,
+        ui->cfg_export_btn,
+        ui->cfg_import_btn);
+    connect(m_configBackupController, &ConfigBackupController::configurationReloaded,
+            this, [this]() { m_macTabController->reloadAliases(); });
 
     m_scannerController = new ScannerController(
         this,
@@ -302,7 +305,7 @@ void MacChangerWidget::handleCtrlEnter() {
     }
 }
 /*
- * Reloads the user configuration and refreshes the alias selector.
+ * Switches to the MAC tab and applies the selected scanner result.
  */
 void MacChangerWidget::applyScannerSelection(
     const QString &macAddress,
