@@ -20,7 +20,7 @@ pkgver() {
   cd "$srcdir/$_pkgname"
   local base_version
   base_version="$(tr -d '[:space:]' < VERSION)"
-  printf "%s.r%s.g%s\\n" "$base_version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "%s.r%s.g%s\n" "$base_version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 build() {
