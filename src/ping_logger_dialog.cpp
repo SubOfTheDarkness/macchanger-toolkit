@@ -5,8 +5,6 @@
 
 #include <QDesktopServices>
 #include <QFileInfo>
-#include <QListView>
-#include <QProcess>
 #include <QUrl>
 
 PingLoggerDialog::PingLoggerDialog(PingTab *associatedTab, QWidget *parent)

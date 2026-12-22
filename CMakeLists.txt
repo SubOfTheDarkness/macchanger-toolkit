@@ -10,7 +10,6 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
-
 add_executable(macchanger-toolkit
     src/system/autostart_manager.h
     src/system/autostart_manager.cpp
