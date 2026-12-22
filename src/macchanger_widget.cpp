@@ -5,6 +5,8 @@
 #include "config_backup_controller.h"
 #include "ping_tabs_controller.h"
 #include "mac_tab_controller.h"
+#include "scanner_controller.h"
+#include "settings_controller.h"
 #include <QProcess>
 #include <QAction>
 #include <QIcon>
