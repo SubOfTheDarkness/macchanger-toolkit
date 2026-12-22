@@ -105,6 +105,15 @@ jobs:
           package_version="$(LC_ALL=C pacman -Qip "$package" | sed -n 's/^Version[[:space:]]*:[[:space:]]*//p')"
           test "$package_version" = "$version-1"
 
+      - name: Upload Arch package artifact
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: macchanger-toolkit-arch-${{ github.ref_name }}
+          path: ${{ github.workspace }}/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 14
+
   release-packages:
     name: Release package smoke build
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
@@ -137,6 +146,12 @@ jobs:
           mkdir -p dist/release
           cp build/*.deb dist/release/
           cp build-appimage/*.AppImage dist/release/
+
+      - name: Download Arch package
+        uses: actions/download-artifact@v4
+        with:
+          name: macchanger-toolkit-arch-${{ github.ref_name }}
+          path: dist/release
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
